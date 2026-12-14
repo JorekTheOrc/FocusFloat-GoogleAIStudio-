@@ -1,0 +1,312 @@
+package com.example.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import com.example.FocusFloatApplication
+import com.example.MainActivity
+import com.example.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class TimerForegroundService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var timerEngine: TimerEngine
+    private lateinit var overlayManager: OverlayManager
+    private lateinit var notificationManager: NotificationManager
+
+    private var stateJob: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val app = application as FocusFloatApplication
+        timerEngine = app.container.timerEngine
+        overlayManager = OverlayManager(
+            context = this,
+            timerEngine = timerEngine,
+            settingsRepository = app.container.settingsRepository,
+            onDismissRequested = { hideOverlay() },
+            onOpenAppRequested = { openMainApp() },
+        )
+        notificationManager = getSystemService(NotificationManager::class.java)
+        createNotificationChannel()
+        observeState()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIFICATION_ID, buildNotification(timerEngine.state.value))
+
+        when (intent?.action) {
+            ACTION_START_TIMER -> {
+                timerEngine.startOrResume()
+                val autoOverlay = intent.getBooleanExtra(EXTRA_SHOW_OVERLAY, false)
+                if (autoOverlay) showOverlayIfPermitted()
+            }
+            ACTION_TOGGLE_PLAY_PAUSE -> timerEngine.togglePlayPause()
+            ACTION_START_NEXT -> timerEngine.startOrResume()
+            ACTION_STOP_TIMER -> {
+                timerEngine.stopAndReset()
+                maybeStopServiceIfIdle()
+            }
+            ACTION_STOP_SOUND -> {
+                timerEngine.stopSoundOnly()
+                maybeStopServiceIfIdle()
+            }
+            ACTION_SHOW_OVERLAY -> showOverlayIfPermitted()
+            ACTION_HIDE_OVERLAY -> {
+                hideOverlay()
+                maybeStopServiceIfIdle()
+            }
+            ACTION_TOGGLE_OVERLAY -> {
+                if (timerEngine.state.value.isOverlayVisible) {
+                    hideOverlay()
+                    maybeStopServiceIfIdle()
+                } else {
+                    showOverlayIfPermitted()
+                }
+            }
+            ACTION_REFRESH_NOTIFICATION -> {
+                notificationManager.notify(NOTIFICATION_ID, buildNotification(timerEngine.state.value))
+                maybeStopServiceIfIdle()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        stateJob?.cancel()
+        overlayManager.hide()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun observeState() {
+        val app = application as FocusFloatApplication
+        stateJob = serviceScope.launch {
+            var lastNotifiedState: TimerState? = null
+            combine(
+                timerEngine.state,
+                app.container.settingsRepository.settings,
+            ) { timerState, settings ->
+                timerState to settings
+            }.collect { (timerState, settings) ->
+                overlayManager.updateAppearance(settings.overlayAlpha, settings.overlayScale)
+                if (timerState.isOverlayVisible) {
+                    overlayManager.updateState(timerState)
+                }
+                if (timerState != lastNotifiedState) {
+                    lastNotifiedState = timerState
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(timerState))
+                }
+            }
+        }
+    }
+
+    private fun showOverlayIfPermitted() {
+        if (Settings.canDrawOverlays(this)) {
+            overlayManager.show(timerEngine.state.value)
+            timerEngine.setOverlayVisible(true)
+        } else {
+            timerEngine.setOverlayVisible(false)
+        }
+    }
+
+    private fun hideOverlay() {
+        overlayManager.hide()
+        timerEngine.setOverlayVisible(false)
+    }
+
+    private fun maybeStopServiceIfIdle() {
+        val state = timerEngine.state.value
+        if (state.status == TimerRunStatus.IDLE && !state.isOverlayVisible && !state.isSoundPlaying) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun openMainApp() {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        startActivity(launchIntent)
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // IMPORTANCE_DEFAULT with null sound keeps the status-bar icon and prominent shade timer visible even when overlay is off.
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notif_channel_timer_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = getString(R.string.notif_channel_timer_desc)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(state: TimerState): Notification {
+        val phaseLabel = if (state.phase == TimerPhase.WORK) {
+            getString(R.string.phase_work)
+        } else {
+            getString(R.string.phase_break)
+        }
+        val formattedTime = formatTime(state.remainingSec)
+        val statusText = when {
+            state.isSoundPlaying -> getString(R.string.sound_alert_active)
+            state.status == TimerRunStatus.AWAITING_NEXT -> {
+                if (state.phase == TimerPhase.WORK) getString(R.string.status_awaiting_break)
+                else getString(R.string.status_awaiting_work)
+            }
+            state.status == TimerRunStatus.PAUSED -> "${getString(R.string.status_paused)} • $formattedTime"
+            state.status == TimerRunStatus.RUNNING -> "$phaseLabel • $formattedTime"
+            else -> getString(R.string.status_idle)
+        }
+
+        val openAppPending = PendingIntent.getActivity(
+            this,
+            100,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_timer)
+            .setContentTitle("${state.activeTitle} • $formattedTime")
+            .setContentText(statusText)
+            .setContentIntent(openAppPending)
+            .setOngoing(state.status != TimerRunStatus.IDLE || state.isOverlayVisible || state.isSoundPlaying)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+
+        if (state.totalPhaseSec > 0 && state.status != TimerRunStatus.IDLE) {
+            builder.setProgress(state.totalPhaseSec, state.totalPhaseSec - state.remainingSec, false)
+        }
+
+        if (state.isSoundPlaying) {
+            builder.addAction(
+                android.R.drawable.ic_lock_silent_mode,
+                getString(R.string.action_stop_sound),
+                serviceActionPendingIntent(ACTION_STOP_SOUND, 101),
+            )
+        }
+
+        when (state.status) {
+            TimerRunStatus.RUNNING -> {
+                builder.addAction(
+                    android.R.drawable.ic_media_pause,
+                    getString(R.string.action_pause),
+                    serviceActionPendingIntent(ACTION_TOGGLE_PLAY_PAUSE, 102),
+                )
+            }
+            TimerRunStatus.PAUSED, TimerRunStatus.IDLE -> {
+                builder.addAction(
+                    android.R.drawable.ic_media_play,
+                    if (state.status == TimerRunStatus.PAUSED) getString(R.string.action_resume)
+                    else getString(R.string.action_start),
+                    serviceActionPendingIntent(ACTION_TOGGLE_PLAY_PAUSE, 102),
+                )
+            }
+            TimerRunStatus.AWAITING_NEXT -> {
+                val nextLabel = if (state.nextPhase == TimerPhase.BREAK) {
+                    getString(R.string.action_start_break)
+                } else {
+                    getString(R.string.action_start_work)
+                }
+                builder.addAction(
+                    android.R.drawable.ic_media_play,
+                    nextLabel,
+                    serviceActionPendingIntent(ACTION_START_NEXT, 102),
+                )
+            }
+        }
+
+        if (state.status != TimerRunStatus.IDLE) {
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.action_stop),
+                serviceActionPendingIntent(ACTION_STOP_TIMER, 103),
+            )
+        }
+
+        if (Settings.canDrawOverlays(this)) {
+            builder.addAction(
+                android.R.drawable.ic_menu_view,
+                getString(R.string.notif_toggle_overlay),
+                serviceActionPendingIntent(ACTION_TOGGLE_OVERLAY, 104),
+            )
+        }
+
+        return builder.build()
+    }
+
+    private fun serviceActionPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, TimerForegroundService::class.java).apply { this.action = action }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    companion object {
+        const val CHANNEL_ID = "focus_float_timer_live_channel"
+        const val NOTIFICATION_ID = 4041
+
+        const val ACTION_START_TIMER = "com.example.action.START_TIMER"
+        const val ACTION_TOGGLE_PLAY_PAUSE = "com.example.action.TOGGLE_PLAY_PAUSE"
+        const val ACTION_START_NEXT = "com.example.action.START_NEXT"
+        const val ACTION_STOP_TIMER = "com.example.action.STOP_TIMER"
+        const val ACTION_STOP_SOUND = "com.example.action.STOP_SOUND"
+        const val ACTION_SHOW_OVERLAY = "com.example.action.SHOW_OVERLAY"
+        const val ACTION_HIDE_OVERLAY = "com.example.action.HIDE_OVERLAY"
+        const val ACTION_TOGGLE_OVERLAY = "com.example.action.TOGGLE_OVERLAY"
+        const val ACTION_REFRESH_NOTIFICATION = "com.example.action.REFRESH_NOTIFICATION"
+        const val EXTRA_SHOW_OVERLAY = "extra_show_overlay"
+
+        fun formatTime(totalSeconds: Int): String {
+            val safe = totalSeconds.coerceAtLeast(0)
+            val mins = safe / 60
+            val secs = safe % 60
+            return String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+
+        fun sendAction(context: Context, action: String, showOverlay: Boolean = false) {
+            val intent = Intent(context, TimerForegroundService::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_SHOW_OVERLAY, showOverlay)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
+}

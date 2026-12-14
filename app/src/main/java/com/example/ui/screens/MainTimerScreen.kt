@@ -1,0 +1,1398 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.local.TagHistoryEntity
+import com.example.data.repository.AppSettings
+import com.example.service.TimerForegroundService
+import com.example.service.TimerPhase
+import com.example.service.TimerRunStatus
+import com.example.service.TimerState
+import com.example.ui.QuickPresetItem
+import com.example.ui.QuickPresetSource
+import com.example.ui.theme.AlertCoral
+import com.example.ui.theme.BreakEmerald
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.WorkIndigo
+import kotlin.math.cos
+import kotlin.math.sin
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MainTimerScreen(
+    timerState: TimerState,
+    settings: AppSettings,
+    quickPresets: List<QuickPresetItem>,
+    tagHistory: List<TagHistoryEntity>,
+    hasOverlayPermission: Boolean,
+    hasNotificationPermission: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onStartNextPhase: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onSkipPhase: () -> Unit,
+    onExtendFiveMinutes: () -> Unit,
+    onSwitchPhase: (TimerPhase) -> Unit,
+    onToggleOverlay: () -> Unit,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onStopSound: () -> Unit,
+    onSaveSessionSetup: (Int, Int, String, String, String, List<String>) -> Unit,
+    onRenameTagEverywhere: (String, String) -> Unit,
+    onApplyQuickPreset: (QuickPresetItem, Boolean) -> Unit,
+    onToggleQuickPresetPinned: (QuickPresetItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showSessionEditor by remember { mutableStateOf(false) }
+    var renamingTag by remember { mutableStateOf<String?>(null) }
+
+    val isWork = timerState.phase == TimerPhase.WORK
+    val accentColor by animateColorAsState(
+        targetValue = if (isWork) WorkIndigo else BreakEmerald,
+        animationSpec = tween(250),
+        label = "phaseAccent",
+    )
+    val bgColor = MaterialTheme.colorScheme.background
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val glow = Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.14f),
+                        bgColor,
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.28f),
+                    radius = size.maxDimension * 0.65f,
+                )
+                onDrawBehind {
+                    drawRect(brush = glow)
+                }
+            },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .widthIn(max = 620.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            // Compact Top Bar: App identity + completed counter
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+
+                if (timerState.completedWorkCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accentColor.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sessions_today_badge, timerState.completedWorkCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            // Notification permission helper banner
+            AnimatedVisibility(visible = !hasNotificationPermission) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = AlertCoral,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.notification_perm_needed),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onRequestNotificationPermission) {
+                            Text(stringResource(R.string.notification_perm_cta))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Sound Alert Active Banner
+            AnimatedVisibility(visible = timerState.isSoundPlaying) {
+                Surface(
+                    color = AlertCoral.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, AlertCoral),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = null,
+                                tint = AlertCoral,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.sound_alert_active),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Button(
+                            onClick = onStopSound,
+                            colors = ButtonDefaults.buttonColors(containerColor = AlertCoral),
+                            modifier = Modifier.testTag("stop_sound_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_stop_sound))
+                        }
+                    }
+                }
+            }
+
+            // Awaiting manual confirmation banner
+            AnimatedVisibility(visible = timerState.status == TimerRunStatus.AWAITING_NEXT) {
+                val nextIsBreak = timerState.nextPhase == TimerPhase.BREAK
+                val nextColor = if (nextIsBreak) BreakEmerald else WorkIndigo
+                Surface(
+                    color = nextColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, nextColor),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = nextColor,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (nextIsBreak) {
+                                    stringResource(R.string.status_awaiting_break)
+                                } else {
+                                    stringResource(R.string.status_awaiting_work)
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onStartNextPhase,
+                            colors = ButtonDefaults.buttonColors(containerColor = nextColor),
+                            modifier = Modifier.testTag("confirm_next_phase_button"),
+                        ) {
+                            Text(
+                                text = if (nextIsBreak) {
+                                    stringResource(R.string.action_start_break)
+                                } else {
+                                    stringResource(R.string.action_start_work)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Unified Session Context Card directly ABOVE the timer dial
+            SessionContextCard(
+                activeTitle = timerState.activeTitle,
+                workMinutes = settings.workDurationMinutes,
+                breakMinutes = settings.breakDurationMinutes,
+                description = settings.sessionDescription,
+                tags = settings.sessionTags,
+                accentColor = accentColor,
+                onEditClick = { showSessionEditor = true },
+                onTagClick = { renamingTag = it },
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Isolated Cached Hero Dial with organic Work / Break tabs inside the ring
+            TimerDialWithPhaseTabs(
+                timerState = timerState,
+                workMinutes = settings.workDurationMinutes,
+                breakMinutes = settings.breakDurationMinutes,
+                accentColor = accentColor,
+                onSwitchPhase = onSwitchPhase,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Unified Control Row: Reset | Floating Window | Play/Pause | Skip | +5m
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = onStopAndReset,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("reset_button"),
+                ) {
+                    Icon(
+                        imageVector = if (timerState.status == TimerRunStatus.IDLE) Icons.Rounded.Refresh else Icons.Rounded.Stop,
+                        contentDescription = stringResource(R.string.action_reset),
+                    )
+                }
+
+                // Floating Window Toggle integrated cleanly in the control row
+                val overlayTint = when {
+                    !hasOverlayPermission -> AlertCoral
+                    timerState.isOverlayVisible -> accentColor
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val overlayContainer = when {
+                    !hasOverlayPermission -> AlertCoral.copy(alpha = 0.16f)
+                    timerState.isOverlayVisible -> accentColor.copy(alpha = 0.20f)
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                FilledTonalIconButton(
+                    onClick = {
+                        if (hasOverlayPermission) onToggleOverlay() else onRequestOverlayPermission()
+                    },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = overlayContainer,
+                        contentColor = overlayTint,
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("overlay_toggle_chip"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = when {
+                            !hasOverlayPermission -> stringResource(R.string.overlay_permission_cta)
+                            timerState.isOverlayVisible -> stringResource(R.string.floating_window_active)
+                            else -> stringResource(R.string.floating_window_toggle)
+                        },
+                    )
+                }
+
+                Button(
+                    onClick = onTogglePlayPause,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .size(64.dp)
+                        .testTag("play_pause_button"),
+                ) {
+                    Icon(
+                        imageVector = if (timerState.status == TimerRunStatus.RUNNING) {
+                            Icons.Rounded.Pause
+                        } else {
+                            Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = if (timerState.status == TimerRunStatus.RUNNING) {
+                            stringResource(R.string.action_pause)
+                        } else {
+                            stringResource(R.string.action_start)
+                        },
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onSkipPhase,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("skip_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = stringResource(R.string.action_skip),
+                    )
+                }
+
+                val canExtend = timerState.status != TimerRunStatus.IDLE
+                Surface(
+                    onClick = onExtendFiveMinutes,
+                    enabled = canExtend,
+                    shape = CircleShape,
+                    color = if (canExtend) {
+                        accentColor.copy(alpha = 0.16f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("extend_5m_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.action_add_five_min),
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (canExtend) {
+                                accentColor
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Quick-Start Presets Strip: Recent Sessions + Manually Pinned Presets (long-press to Pin/Unpin)
+            if (quickPresets.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.quick_presets_header),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(quickPresets, key = { it.key }) { item ->
+                        QuickPresetCard(
+                            item = item,
+                            onStart = { onApplyQuickPreset(item, true) },
+                            onLoadOnly = { onApplyQuickPreset(item, false) },
+                            onTogglePin = { onToggleQuickPresetPinned(item) },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    if (showSessionEditor) {
+        UnifiedSessionEditorDialog(
+            initialWorkMinutes = settings.workDurationMinutes,
+            initialBreakMinutes = settings.breakDurationMinutes,
+            initialWorkTitle = settings.workTitle,
+            initialBreakTitle = settings.breakTitle,
+            initialDescription = settings.sessionDescription,
+            initialTags = settings.sessionTags,
+            tagHistory = tagHistory,
+            onRenameTagEverywhere = onRenameTagEverywhere,
+            onDismiss = { showSessionEditor = false },
+            onSave = { wMin, bMin, wTitle, bTitle, desc, tags ->
+                onSaveSessionSetup(wMin, bMin, wTitle, bTitle, desc, tags)
+                showSessionEditor = false
+            },
+        )
+    }
+
+    renamingTag?.let { target ->
+        RenameTagDialog(
+            currentName = target,
+            onDismiss = { renamingTag = null },
+            onConfirm = { newName ->
+                onRenameTagEverywhere(target, newName)
+                renamingTag = null
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SessionContextCard(
+    activeTitle: String,
+    workMinutes: Int,
+    breakMinutes: Int,
+    description: String,
+    tags: List<String>,
+    accentColor: Color,
+    onEditClick: () -> Unit,
+    onTagClick: (String) -> Unit,
+) {
+    Card(
+        onClick = onEditClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+        ),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("session_context_card"),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = activeTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = accentColor.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ratio_label, workMinutes, breakMinutes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.session_edit_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            if (description.isNotBlank()) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (tags.isEmpty()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = stringResource(R.string.session_no_notes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (tags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(7.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    tags.forEach { tag ->
+                        TagChipBadge(
+                            text = tag,
+                            accent = accentColor,
+                            modifier = Modifier.clickable { onTagClick(tag) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimerDialWithPhaseTabs(
+    timerState: TimerState,
+    workMinutes: Int,
+    breakMinutes: Int,
+    accentColor: Color,
+    onSwitchPhase: (TimerPhase) -> Unit,
+) {
+    val isWork = timerState.phase == TimerPhase.WORK
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val dialSurface = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
+    val progress = timerState.progress
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(252.dp),
+    ) {
+        // Cached ticks, track & progress arc: avoids reallocating ticks/Brushes per frame on Vivo V20 SE
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val strokePx = 10.dp.toPx()
+                    val inset = strokePx / 2f + 8.dp.toPx()
+                    val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                    val topLeft = Offset(inset, inset)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val tickOuter = size.minDimension / 2f - 1.5.dp.toPx()
+                    val tickInner = tickOuter - 4.dp.toPx()
+                    val majorTickInner = tickInner - 2.5.dp.toPx()
+
+                    val tickStarts = FloatArray(120)
+                    val tickEnds = FloatArray(120)
+                    for (i in 0 until 60) {
+                        val angleRad = Math.toRadians((i * 6 - 90).toDouble())
+                        val cosA = cos(angleRad).toFloat()
+                        val sinA = sin(angleRad).toFloat()
+                        val startR = if (i % 5 == 0) majorTickInner else tickInner
+                        tickStarts[i * 2] = center.x + startR * cosA
+                        tickStarts[i * 2 + 1] = center.y + startR * sinA
+                        tickEnds[i * 2] = center.x + tickOuter * cosA
+                        tickEnds[i * 2 + 1] = center.y + tickOuter * sinA
+                    }
+
+                    val progressBrush = Brush.sweepGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.65f),
+                            accentColor,
+                            accentColor,
+                        ),
+                        center = center,
+                    )
+                    val majorColor = trackColor.copy(alpha = 0.85f)
+                    val minorColor = trackColor.copy(alpha = 0.42f)
+                    val majorWidth = 1.6.dp.toPx()
+                    val minorWidth = 1.dp.toPx()
+                    val strokeStyle = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+                    onDrawBehind {
+                        drawCircle(
+                            color = dialSurface,
+                            radius = (arcSize.minDimension - strokePx) / 2f,
+                            center = center,
+                        )
+                        for (i in 0 until 60) {
+                            val isMajor = i % 5 == 0
+                            drawLine(
+                                color = if (isMajor) majorColor else minorColor,
+                                start = Offset(tickStarts[i * 2], tickStarts[i * 2 + 1]),
+                                end = Offset(tickEnds[i * 2], tickEnds[i * 2 + 1]),
+                                strokeWidth = if (isMajor) majorWidth else minorWidth,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        drawArc(
+                            color = trackColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = strokeStyle,
+                        )
+                        if (progress > 0f) {
+                            drawArc(
+                                brush = progressBrush,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = strokeStyle,
+                            )
+                        }
+                    }
+                },
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            // Compact Work / Break Switcher organically tucked inside the upper dial
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(3.dp),
+                ) {
+                    PhaseTab(
+                        label = "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_compact, workMinutes)}",
+                        selected = isWork,
+                        accent = WorkIndigo,
+                        onClick = { onSwitchPhase(TimerPhase.WORK) },
+                        modifier = Modifier.testTag("phase_work_tab"),
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    PhaseTab(
+                        label = "${stringResource(R.string.phase_break)} ${stringResource(R.string.minutes_compact, breakMinutes)}",
+                        selected = !isWork,
+                        accent = BreakEmerald,
+                        onClick = { onSwitchPhase(TimerPhase.BREAK) },
+                        modifier = Modifier.testTag("phase_break_tab"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = TimerForegroundService.formatTime(timerState.remainingSec),
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 44.sp,
+                letterSpacing = (-1.2).sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag("timer_countdown_text"),
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = when (timerState.status) {
+                    TimerRunStatus.IDLE -> stringResource(R.string.status_idle)
+                    TimerRunStatus.RUNNING -> if (isWork) stringResource(R.string.status_running) else stringResource(R.string.status_running_break)
+                    TimerRunStatus.PAUSED -> stringResource(R.string.status_paused)
+                    TimerRunStatus.AWAITING_NEXT -> stringResource(R.string.overlay_tap_next)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = accentColor,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+fun TagChipBadge(
+    text: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
+        modifier = modifier,
+    ) {
+        Text(
+            text = "# $text",
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MultiWordTagEditor(
+    tags: MutableList<String>,
+    tagHistory: List<TagHistoryEntity>,
+    onRenameTagEverywhere: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tagInput by remember { mutableStateOf("") }
+    var editingTag by remember { mutableStateOf<String?>(null) }
+
+    fun addTag(raw: String) {
+        val cleaned = raw.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isNotEmpty() && tags.none { it.equals(cleaned, ignoreCase = true) }) {
+            tags.add(cleaned)
+        }
+        tagInput = ""
+    }
+
+    val filteredSuggestions = remember(tagInput, tagHistory, tags.toList()) {
+        val query = tagInput.trim().lowercase()
+        tagHistory
+            .map { it.name }
+            .filter { candidate ->
+                val notAlreadyAdded = tags.none { it.equals(candidate, ignoreCase = true) }
+                val matchesQuery = query.isEmpty() || candidate.lowercase().contains(query)
+                notAlreadyAdded && matchesQuery
+            }
+            .take(8)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedTextField(
+                value = tagInput,
+                onValueChange = { tagInput = it },
+                label = { Text(stringResource(R.string.session_tag_input_label)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { addTag(tagInput) }),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tag_input_field"),
+            )
+            FilledTonalButton(
+                enabled = tagInput.isNotBlank(),
+                onClick = { addTag(tagInput) },
+                modifier = Modifier.testTag("add_tag_button"),
+            ) {
+                Text(stringResource(R.string.session_tag_add))
+            }
+        }
+
+        if (filteredSuggestions.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.tag_suggestions_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    filteredSuggestions.forEach { suggestion ->
+                        SuggestionChip(
+                            onClick = { addTag(suggestion) },
+                            label = { Text("+ $suggestion", style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.testTag("tag_suggestion_$suggestion"),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (tags.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                tags.forEachIndexed { index, tag ->
+                    InputChip(
+                        selected = true,
+                        onClick = { editingTag = tag },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.rename_tag_title),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        },
+                        label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.delete),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { tags.removeAt(index) },
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    editingTag?.let { oldName ->
+        RenameTagDialog(
+            currentName = oldName,
+            onDismiss = { editingTag = null },
+            onConfirm = { newName ->
+                val cleaned = newName.trim().replace(Regex("\\s+"), " ")
+                if (cleaned.isNotEmpty() && cleaned != oldName) {
+                    val idx = tags.indexOfFirst { it.equals(oldName, ignoreCase = true) }
+                    if (idx >= 0) {
+                        tags[idx] = cleaned
+                    }
+                    onRenameTagEverywhere(oldName, cleaned)
+                }
+                editingTag = null
+            },
+        )
+    }
+}
+
+@Composable
+fun RenameTagDialog(
+    currentName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var editedName by remember(currentName) { mutableStateOf(currentName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.rename_tag_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.rename_tag_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    label = { Text(stringResource(R.string.rename_tag_label)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("rename_tag_input"),
+                )
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                enabled = editedName.trim().isNotEmpty() && editedName.trim() != currentName,
+                onClick = { onConfirm(editedName) },
+                modifier = Modifier.testTag("confirm_rename_tag_button"),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun UnifiedSessionEditorDialog(
+    initialWorkMinutes: Int,
+    initialBreakMinutes: Int,
+    initialWorkTitle: String,
+    initialBreakTitle: String,
+    initialDescription: String,
+    initialTags: List<String>,
+    tagHistory: List<TagHistoryEntity>,
+    onRenameTagEverywhere: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (Int, Int, String, String, String, List<String>) -> Unit,
+) {
+    var workMinutes by remember { mutableIntStateOf(initialWorkMinutes) }
+    var breakMinutes by remember { mutableIntStateOf(initialBreakMinutes) }
+    var workTitle by remember { mutableStateOf(initialWorkTitle) }
+    var breakTitle by remember { mutableStateOf(initialBreakTitle) }
+    var description by remember { mutableStateOf(initialDescription) }
+    val tags = remember { mutableStateListOf<String>().apply { addAll(initialTags) } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.session_edit_title)) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                OutlinedTextField(
+                    value = workTitle,
+                    onValueChange = { workTitle = it },
+                    label = { Text(stringResource(R.string.work_title_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DurationStepperRow(
+                    label = stringResource(R.string.work_duration_label),
+                    minutes = workMinutes,
+                    min = 1,
+                    max = 180,
+                    accent = WorkIndigo,
+                    onMinutesChange = { workMinutes = it },
+                )
+                OutlinedTextField(
+                    value = breakTitle,
+                    onValueChange = { breakTitle = it },
+                    label = { Text(stringResource(R.string.break_title_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DurationStepperRow(
+                    label = stringResource(R.string.break_duration_label),
+                    minutes = breakMinutes,
+                    min = 1,
+                    max = 90,
+                    accent = BreakEmerald,
+                    onMinutesChange = { breakMinutes = it },
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.session_description_label)) },
+                    placeholder = { Text(stringResource(R.string.session_description_hint)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("session_description_input"),
+                )
+                MultiWordTagEditor(
+                    tags = tags,
+                    tagHistory = tagHistory,
+                    onRenameTagEverywhere = onRenameTagEverywhere,
+                )
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = {
+                    onSave(workMinutes, breakMinutes, workTitle, breakTitle, description, tags.toList())
+                },
+                modifier = Modifier.testTag("save_session_setup_button"),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PhaseTab(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) accent else Color.Transparent,
+        animationSpec = tween(160),
+        label = "tabBg",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickPresetCard(
+    item: QuickPresetItem,
+    onStart: () -> Unit,
+    onLoadOnly: () -> Unit,
+    onTogglePin: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val isRecent = item.source == QuickPresetSource.RECENT
+    val badgeColor = if (isRecent) BreakEmerald else WorkIndigo
+
+    Box {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (item.isPinned) {
+                    WorkIndigo.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                },
+            ),
+            modifier = Modifier
+                .width(178.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    onClick = onStart,
+                    onLongClick = { menuExpanded = true },
+                )
+                .testTag("quick_preset_${item.key}"),
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = badgeColor.copy(alpha = 0.14f),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isRecent) Icons.Rounded.History else Icons.Rounded.PushPin,
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (isRecent) stringResource(R.string.quick_preset_recent)
+                                else stringResource(R.string.quick_preset_pinned),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = badgeColor,
+                            )
+                        }
+                    }
+
+                    if (item.isPinned && isRecent) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = stringResource(R.string.quick_preset_pinned),
+                            tint = WorkIndigo,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (item.description.isNotBlank()) {
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = WorkIndigo.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.minutes_short, item.workMinutes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WorkIndigo,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BreakEmerald.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.minutes_short, item.breakMinutes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BreakEmerald,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
+                if (item.tags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item.tags.take(2).forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = "# $tag",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .widthIn(max = 72.dp)
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (item.tags.size > 2) {
+                            Text(
+                                text = "+${item.tags.size - 2}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (item.isPinned) stringResource(R.string.unpin_preset)
+                        else stringResource(R.string.pin_preset),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        tint = if (item.isPinned) AlertCoral else WorkIndigo,
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onTogglePin()
+                },
+                modifier = Modifier.testTag("quick_preset_toggle_pin_${item.key}"),
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.load_preset_only)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onLoadOnly()
+                },
+                modifier = Modifier.testTag("quick_preset_load_only_${item.key}"),
+            )
+        }
+    }
+}
+
+@Composable
+fun DurationStepperRow(
+    label: String,
+    minutes: Int,
+    min: Int,
+    max: Int,
+    accent: Color,
+    onMinutesChange: (Int) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(
+                onClick = { onMinutesChange((minutes - 5).coerceAtLeast(min)) },
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+            OutlinedTextField(
+                value = minutes.toString(),
+                onValueChange = { raw ->
+                    val parsed = raw.filter { it.isDigit() }.toIntOrNull()
+                    if (parsed != null) onMinutesChange(parsed.coerceIn(min, max))
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .width(64.dp)
+                    .padding(horizontal = 4.dp),
+            )
+            FilledTonalIconButton(
+                onClick = { onMinutesChange((minutes + 5).coerceAtMost(max)) },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = accent.copy(alpha = 0.16f),
+                    contentColor = accent,
+                ),
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}

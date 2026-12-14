@@ -1,0 +1,6 @@
+{
+  "name": "FocusFloat",
+  "description": "Floating interval focus and break timer with draggable translucent overlay, crescendo audio alerts, presets, and session history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

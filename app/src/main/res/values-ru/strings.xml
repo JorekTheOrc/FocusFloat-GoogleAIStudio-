@@ -1,0 +1,176 @@
+<resources>
+    <string name="app_name">FocusFloat</string>
+
+    <!-- Navigation -->
+    <string name="nav_timer">Таймер</string>
+    <string name="nav_presets">Пресеты</string>
+    <string name="nav_history">История</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Phases & Status -->
+    <string name="phase_work">Работа</string>
+    <string name="phase_break">Перерыв</string>
+    <string name="default_work_title">Фокус-сессия</string>
+    <string name="default_break_title">Перерыв</string>
+    <string name="status_idle">Готов</string>
+    <string name="status_running">В фокусе</string>
+    <string name="status_running_break">Отдых</string>
+    <string name="status_paused">Пауза</string>
+    <string name="status_awaiting_break">Работа завершена! Начать перерыв?</string>
+    <string name="status_awaiting_work">Перерыв окончен! Начать работу?</string>
+    <string name="status_completed">Завершено</string>
+    <string name="status_interrupted">Прервано</string>
+
+    <!-- Timer Screen -->
+    <string name="work_duration_label">Работа (мин)</string>
+    <string name="break_duration_label">Перерыв (мин)</string>
+    <string name="work_title_label">Название интервала работы</string>
+    <string name="break_title_label">Название перерыва</string>
+    <string name="action_start">Старт</string>
+    <string name="action_pause">Пауза</string>
+    <string name="action_resume">Продолжить</string>
+    <string name="action_stop">Стоп</string>
+    <string name="action_reset">Сброс</string>
+    <string name="action_skip">Пропустить</string>
+    <string name="action_start_break">Начать перерыв</string>
+    <string name="action_start_work">Начать работу</string>
+    <string name="action_stop_sound">Выключить звук</string>
+    <string name="action_add_five_min">+5м</string>
+    <string name="cd_add_five_min">Добавить 5 минут к текущему таймеру</string>
+    <string name="floating_window_toggle">Плавающее окно</string>
+    <string name="floating_window_active">Оверлей активен</string>
+    <string name="floating_window_hidden">Оверлей скрыт</string>
+    <string name="overlay_permission_needed">Требуется разрешение на показ поверх окон</string>
+    <string name="overlay_permission_cta">Разрешить</string>
+    <string name="quick_presets_header">Быстрые пресеты</string>
+    <string name="edit_intervals_title">Настройка интервалов</string>
+    <string name="edit_intervals_button">Изменить</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete">Удалить</string>
+    <string name="apply">Применить</string>
+    <string name="minutes_short">%d мин</string>
+    <string name="minutes_compact">%dм</string>
+    <string name="ratio_label">%1$d / %2$d мин</string>
+    <string name="sessions_today_badge">Завершено: %d</string>
+    <string name="sound_alert_active">Звучит нарастающий сигнал</string>
+
+    <!-- Overlay -->
+    <string name="overlay_tap_hint">Тап: Пауза • Перетаскивание: Позиция</string>
+    <string name="overlay_tap_stop_sound">Нажмите, чтобы заглушить</string>
+    <string name="overlay_tap_next">Нажмите для продолжения</string>
+    <string name="cd_overlay_close">Закрыть плавающее окно</string>
+    <string name="cd_overlay_open_app">Открыть приложение FocusFloat</string>
+    <string name="cd_overlay_toggle">Пауза или возобновление таймера</string>
+
+    <!-- Presets Screen -->
+    <string name="presets_title">Шаблоны и пресеты</string>
+    <string name="presets_subtitle">Нажмите на карточку для быстрого запуска интервала</string>
+    <string name="add_preset">Новый пресет</string>
+    <string name="edit_preset">Редактировать пресет</string>
+    <string name="preset_name_label">Название пресета</string>
+    <string name="preset_work_min_label">Минуты работы</string>
+    <string name="preset_break_min_label">Минуты перерыва</string>
+    <string name="preset_break_name_label">Название перерыва</string>
+    <string name="preset_start_now">Запустить</string>
+    <string name="presets_empty_title">Пресеты отсутствуют</string>
+    <string name="presets_empty_desc">Создайте шаблоны работы и отдыха для запуска в один тап.</string>
+    <string name="preset_default_badge">Шаблон</string>
+
+    <!-- History Screen -->
+    <string name="history_title">История сессий</string>
+    <string name="history_clear">Очистить</string>
+    <string name="history_clear_confirm_title">Очистить журнал истории?</string>
+    <string name="history_clear_confirm_msg">Все сохранённые записи о рабочих интервалах и перерывах будут удалены.</string>
+    <string name="filter_today">Сегодня</string>
+    <string name="filter_week">Неделя</string>
+    <string name="filter_all">Всё время</string>
+    <string name="filter_type_all">Все</string>
+    <string name="filter_type_work">Работа</string>
+    <string name="filter_type_break">Перерыв</string>
+    <string name="metric_focus_time">Время в фокусе</string>
+    <string name="metric_completed">Завершено</string>
+    <string name="metric_completion_rate">Успешность</string>
+    <string name="history_planned_actual">План %1$s • Факт %2$s</string>
+    <string name="history_empty_title">Журнал пока пуст</string>
+    <string name="history_empty_desc">Запустите таймер, чтобы здесь появилась детальная статистика сессий.</string>
+    <string name="history_overview_title">Сводка за день и неделю</string>
+    <string name="history_today_label">Сегодня</string>
+    <string name="history_week_label">За 7 дней</string>
+    <string name="history_sessions_count">Сессий: %d</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_section_overlay">Плавающее окно</string>
+    <string name="settings_overlay_alpha">Прозрачность окна</string>
+    <string name="settings_overlay_alpha_desc">Настройка видимости оверлея поверх других приложений</string>
+    <string name="settings_overlay_scale">Размер окна</string>
+    <string name="settings_overlay_scale_desc">Ползунком здесь или щипком двумя пальцами прямо на оверлее</string>
+    <string name="settings_overlay_auto_show">Открывать оверлей при старте</string>
+    <string name="settings_overlay_auto_show_desc">Автоматически показывать плавающий таймер при запуске сессии</string>
+
+    <!-- Session Description & Tags -->
+    <string name="session_notes_header">Описание и теги сессии</string>
+    <string name="session_edit_title">Настройка сессии</string>
+    <string name="session_description_label">Описание</string>
+    <string name="session_description_hint">Над чем вы работаете в этой сессии?</string>
+    <string name="session_tag_input_label">Новый тег (можно несколько слов)</string>
+    <string name="session_tag_add">Добавить</string>
+    <string name="session_no_notes">Нажмите, чтобы задать описание и теги</string>
+    <string name="tag_suggestions_label">История тегов</string>
+    <string name="rename_tag_title">Переименовать тег везде</string>
+    <string name="rename_tag_label">Новое название тега</string>
+    <string name="rename_tag_hint">Обновится в истории сессий, пресетах, подсказках и текущей сессии</string>
+    <string name="quick_preset_recent">Недавняя</string>
+    <string name="quick_preset_pinned">Закреплён</string>
+    <string name="pin_preset">Закрепить в быстрых пресетах</string>
+    <string name="unpin_preset">Открепить из быстрых пресетов</string>
+    <string name="load_preset_only">Загрузить без запуска</string>
+    <string name="notification_perm_needed">Включите уведомления, чтобы видеть таймер в шторке</string>
+    <string name="notification_perm_cta">Включить</string>
+
+    <string name="settings_section_backup">Резервная копия</string>
+    <string name="settings_backup_desc">Экспорт и импорт истории таймеров, пресетов, истории тегов и настроек в JSON</string>
+    <string name="backup_export_btn">Экспорт JSON</string>
+    <string name="backup_import_btn">Импорт JSON</string>
+    <string name="backup_export_success">Резервная копия сохранена</string>
+    <string name="backup_import_success">Данные успешно восстановлены</string>
+    <string name="backup_error_generic">Ошибка копирования: %s</string>
+    <string name="backup_import_dialog_title">Импортировать копию?</string>
+    <string name="backup_import_summary">В файле: пресетов — %1$d, сессий — %2$d, тегов — %3$d.</string>
+    <string name="backup_import_choice_hint">Выберите: объединить с текущими данными или полностью заменить их.</string>
+    <string name="backup_import_merge">Объединить</string>
+    <string name="backup_import_replace">Заменить всё</string>
+
+    <string name="settings_section_transitions">Автопереключение</string>
+    <string name="settings_auto_break">Автоматически начинать перерыв после работы</string>
+    <string name="settings_auto_break_desc">Сразу запускать отсчёт перерыва по окончании работы</string>
+    <string name="settings_auto_work">Автоматически начинать работу после перерыва</string>
+    <string name="settings_auto_work_desc">Сразу запускать рабочий интервал после завершения перерыва</string>
+
+    <string name="settings_section_sound">Нарастающий сигнал (Crescendo)</string>
+    <string name="settings_sound_desc" formatted="false">Плавное повышение громкости от 0% до 100% за 18 сек (автостоп через 45 сек)</string>
+    <string name="sound_source_alarm">Системный будильник</string>
+    <string name="sound_source_notification">Системное уведомление</string>
+    <string name="sound_source_custom">Свой аудиофайл</string>
+    <string name="settings_pick_audio">Выбрать аудиофайл (.mp3, .wav, .ogg)</string>
+    <string name="settings_selected_file">Выбран: %s</string>
+    <string name="settings_no_file">Файл не выбран</string>
+    <string name="settings_test_sound">Проверить звук</string>
+    <string name="settings_stop_test_sound">Остановить</string>
+
+    <string name="settings_section_permissions">Разрешения и фон</string>
+    <string name="perm_overlay_title">Поверх других приложений</string>
+    <string name="perm_overlay_desc">Необходимо для работы плавающего окна таймера</string>
+    <string name="perm_notifications_title">Уведомления</string>
+    <string name="perm_notifications_desc">Показывает статус таймера и кнопки управления в шторке</string>
+    <string name="perm_battery_title">Исключение энергосбережения</string>
+    <string name="perm_battery_desc">Защищает фоновый таймер от остановки системой Doze</string>
+    <string name="perm_granted">Разрешено</string>
+    <string name="perm_required">Включить</string>
+
+    <!-- Notification -->
+    <string name="notif_channel_timer_name">Таймер фокуса</string>
+    <string name="notif_channel_timer_desc">Текущий отсчёт таймера и управление сигналом</string>
+    <string name="notif_toggle_overlay">Оверлей</string>
+</resources>

@@ -1,0 +1,176 @@
+<resources>
+    <string name="app_name">FocusFloat</string>
+
+    <!-- Navigation -->
+    <string name="nav_timer">Timer</string>
+    <string name="nav_presets">Presets</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Phases & Status -->
+    <string name="phase_work">Work</string>
+    <string name="phase_break">Break</string>
+    <string name="default_work_title">Focus Session</string>
+    <string name="default_break_title">Перерыв</string>
+    <string name="status_idle">Ready</string>
+    <string name="status_running">Focusing</string>
+    <string name="status_running_break">Resting</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_awaiting_break">Work complete! Ready for break</string>
+    <string name="status_awaiting_work">Break complete! Ready for work</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_interrupted">Interrupted</string>
+
+    <!-- Timer Screen -->
+    <string name="work_duration_label">Work (min)</string>
+    <string name="break_duration_label">Break (min)</string>
+    <string name="work_title_label">Work Interval Name</string>
+    <string name="break_title_label">Break Interval Name</string>
+    <string name="action_start">Start</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_start_break">Start Break</string>
+    <string name="action_start_work">Start Work</string>
+    <string name="action_stop_sound">Stop Sound</string>
+    <string name="action_add_five_min">+5m</string>
+    <string name="cd_add_five_min">Add 5 minutes to active timer</string>
+    <string name="floating_window_toggle">Floating Window</string>
+    <string name="floating_window_active">Overlay Active</string>
+    <string name="floating_window_hidden">Overlay Hidden</string>
+    <string name="overlay_permission_needed">Overlay permission needed</string>
+    <string name="overlay_permission_cta">Grant Overlay</string>
+    <string name="quick_presets_header">Quick Presets</string>
+    <string name="edit_intervals_title">Configure Intervals</string>
+    <string name="edit_intervals_button">Edit Intervals</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="apply">Apply</string>
+    <string name="minutes_short">%d min</string>
+    <string name="minutes_compact">%dm</string>
+    <string name="ratio_label">%1$d / %2$d min</string>
+    <string name="sessions_today_badge">%d completed</string>
+    <string name="sound_alert_active">Crescendo alarm playing</string>
+
+    <!-- Overlay -->
+    <string name="overlay_tap_hint">Tap: Pause/Resume • Drag: Move</string>
+    <string name="overlay_tap_stop_sound">Tap to silence</string>
+    <string name="overlay_tap_next">Tap to start next</string>
+    <string name="cd_overlay_close">Close floating window</string>
+    <string name="cd_overlay_open_app">Open FocusFloat app</string>
+    <string name="cd_overlay_toggle">Pause or resume timer</string>
+
+    <!-- Presets Screen -->
+    <string name="presets_title">Focus Presets</string>
+    <string name="presets_subtitle">Tap any template to load and start immediately</string>
+    <string name="add_preset">New Preset</string>
+    <string name="edit_preset">Edit Preset</string>
+    <string name="preset_name_label">Preset Name</string>
+    <string name="preset_work_min_label">Work Minutes</string>
+    <string name="preset_break_min_label">Break Minutes</string>
+    <string name="preset_break_name_label">Break Title</string>
+    <string name="preset_start_now">Start Now</string>
+    <string name="presets_empty_title">No presets yet</string>
+    <string name="presets_empty_desc">Create reusable work and break templates for one-tap focus.</string>
+    <string name="preset_default_badge">Template</string>
+
+    <!-- History Screen -->
+    <string name="history_title">Session History</string>
+    <string name="history_clear">Clear All</string>
+    <string name="history_clear_confirm_title">Clear Session History?</string>
+    <string name="history_clear_confirm_msg">This will permanently remove all logged work and break intervals.</string>
+    <string name="filter_today">Today</string>
+    <string name="filter_week">This Week</string>
+    <string name="filter_all">All Time</string>
+    <string name="filter_type_all">All</string>
+    <string name="filter_type_work">Work</string>
+    <string name="filter_type_break">Break</string>
+    <string name="metric_focus_time">Focus Time</string>
+    <string name="metric_completed">Completed</string>
+    <string name="metric_completion_rate">Completion</string>
+    <string name="history_planned_actual">Planned %1$s • Actual %2$s</string>
+    <string name="history_empty_title">No sessions logged yet</string>
+    <string name="history_empty_desc">Start a work or break timer to record detailed completion history.</string>
+    <string name="history_overview_title">Daily &amp; Weekly Focus</string>
+    <string name="history_today_label">Today</string>
+    <string name="history_week_label">Last 7 Days</string>
+    <string name="history_sessions_count">%d sessions</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_overlay">Floating Window</string>
+    <string name="settings_overlay_alpha">Window Opacity</string>
+    <string name="settings_overlay_alpha_desc">Adjust transparency when floating above other apps</string>
+    <string name="settings_overlay_scale">Window Size</string>
+    <string name="settings_overlay_scale_desc">Resize via slider or pinch with two fingers on the overlay</string>
+    <string name="settings_overlay_auto_show">Show Overlay on Start</string>
+    <string name="settings_overlay_auto_show_desc">Automatically open the floating timer when starting a session</string>
+
+    <!-- Session Description & Tags -->
+    <string name="session_notes_header">Session Notes &amp; Tags</string>
+    <string name="session_edit_title">Edit Session</string>
+    <string name="session_description_label">Description</string>
+    <string name="session_description_hint">What are you working on in this session?</string>
+    <string name="session_tag_input_label">Add tag (multi-word supported)</string>
+    <string name="session_tag_add">Add</string>
+    <string name="session_no_notes">Tap to edit title, description &amp; tags</string>
+    <string name="tag_suggestions_label">Previously used tags</string>
+    <string name="rename_tag_title">Rename Tag Everywhere</string>
+    <string name="rename_tag_label">New tag name</string>
+    <string name="rename_tag_hint">Updates history, presets, suggestions, and active session</string>
+    <string name="quick_preset_recent">Recent</string>
+    <string name="quick_preset_pinned">Pinned</string>
+    <string name="pin_preset">Pin to Quick Presets</string>
+    <string name="unpin_preset">Unpin from Quick Presets</string>
+    <string name="load_preset_only">Load without starting</string>
+    <string name="notification_perm_needed">Enable notifications to see live timer in status bar</string>
+    <string name="notification_perm_cta">Enable</string>
+
+    <string name="settings_section_backup">Backup &amp; Restore</string>
+    <string name="settings_backup_desc">Export presets, session history, tag dictionary, and settings to a JSON file</string>
+    <string name="backup_export_btn">Export JSON</string>
+    <string name="backup_import_btn">Import JSON</string>
+    <string name="backup_export_success">Backup saved successfully</string>
+    <string name="backup_import_success">Backup restored successfully</string>
+    <string name="backup_error_generic">Backup failed: %s</string>
+    <string name="backup_import_dialog_title">Import Backup?</string>
+    <string name="backup_import_summary">Found %1$d presets, %2$d sessions, and %3$d tags.</string>
+    <string name="backup_import_choice_hint">Choose whether to merge with your current data or replace everything.</string>
+    <string name="backup_import_merge">Merge</string>
+    <string name="backup_import_replace">Replace All</string>
+
+    <string name="settings_section_transitions">Auto Transitions</string>
+    <string name="settings_auto_break">Auto-start Break after Work</string>
+    <string name="settings_auto_break_desc">Immediately begin the break countdown when work ends</string>
+    <string name="settings_auto_work">Auto-start Work after Break</string>
+    <string name="settings_auto_work_desc">Immediately begin the next work session when break ends</string>
+
+    <string name="settings_section_sound">Crescendo Audio Alert</string>
+    <string name="settings_sound_desc" formatted="false">Gradually ramps volume from 0% to 100% over 18s (45s auto-timeout)</string>
+    <string name="sound_source_alarm">System Alarm</string>
+    <string name="sound_source_notification">System Notification</string>
+    <string name="sound_source_custom">Custom Audio File</string>
+    <string name="settings_pick_audio">Choose Audio File (.mp3, .wav, .ogg)</string>
+    <string name="settings_selected_file">Selected: %s</string>
+    <string name="settings_no_file">No custom file chosen</string>
+    <string name="settings_test_sound">Test Crescendo</string>
+    <string name="settings_stop_test_sound">Stop Preview</string>
+
+    <string name="settings_section_permissions">Permissions &amp; Reliability</string>
+    <string name="perm_overlay_title">Display Over Other Apps</string>
+    <string name="perm_overlay_desc">Required for the draggable floating timer window</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Shows live background timer controls and alerts</string>
+    <string name="perm_battery_title">Battery Optimization Exclusion</string>
+    <string name="perm_battery_desc">Prevents Android Doze from pausing long focus timers</string>
+    <string name="perm_granted">Granted</string>
+    <string name="perm_required">Enable</string>
+
+    <!-- Notification -->
+    <string name="notif_channel_timer_name">Focus Timer</string>
+    <string name="notif_channel_timer_desc">Ongoing countdown and audio alert controls</string>
+    <string name="notif_toggle_overlay">Overlay</string>
+</resources>
