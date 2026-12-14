@@ -31,6 +31,7 @@ class TimerForegroundService : Service() {
     private lateinit var notificationManager: NotificationManager
 
     private var stateJob: Job? = null
+    private var autoShowOverlayEnabled: Boolean = true
 
     override fun onCreate() {
         super.onCreate()
@@ -54,13 +55,25 @@ class TimerForegroundService : Service() {
         when (intent?.action) {
             ACTION_START_TIMER -> {
                 timerEngine.startOrResume()
+                val current = timerEngine.state.value
                 val autoOverlay = intent.getBooleanExtra(EXTRA_SHOW_OVERLAY, false)
-                if (autoOverlay) showOverlayIfPermitted()
+                if (current.phase == TimerPhase.BREAK) {
+                    hideOverlay()
+                } else if (autoOverlay && current.phase == TimerPhase.WORK && current.status == TimerRunStatus.RUNNING) {
+                    showOverlayIfPermitted()
+                }
             }
-            ACTION_TOGGLE_PLAY_PAUSE -> timerEngine.togglePlayPause()
-            ACTION_START_NEXT -> timerEngine.startOrResume()
+            ACTION_TOGGLE_PLAY_PAUSE -> {
+                timerEngine.togglePlayPause()
+                syncOverlayAfterStateTransition()
+            }
+            ACTION_START_NEXT -> {
+                timerEngine.startOrResume()
+                syncOverlayAfterStateTransition()
+            }
             ACTION_STOP_TIMER -> {
                 timerEngine.stopAndReset()
+                hideOverlay()
                 maybeStopServiceIfIdle()
             }
             ACTION_STOP_SOUND -> {
@@ -73,7 +86,7 @@ class TimerForegroundService : Service() {
                 maybeStopServiceIfIdle()
             }
             ACTION_TOGGLE_OVERLAY -> {
-                if (timerEngine.state.value.isOverlayVisible) {
+                if (timerEngine.state.value.phase == TimerPhase.BREAK || timerEngine.state.value.isOverlayVisible) {
                     hideOverlay()
                     maybeStopServiceIfIdle()
                 } else {
@@ -107,8 +120,12 @@ class TimerForegroundService : Service() {
             ) { timerState, settings ->
                 timerState to settings
             }.collect { (timerState, settings) ->
+                autoShowOverlayEnabled = settings.autoShowOverlay
+                if (timerState.phase == TimerPhase.BREAK && timerState.isOverlayVisible) {
+                    hideOverlay()
+                }
                 overlayManager.updateAppearance(settings.overlayAlpha, settings.overlayScale)
-                if (timerState.isOverlayVisible) {
+                if (timerState.isOverlayVisible && timerState.phase == TimerPhase.WORK) {
                     overlayManager.updateState(timerState)
                 }
                 if (timerState != lastNotifiedState) {
@@ -119,7 +136,20 @@ class TimerForegroundService : Service() {
         }
     }
 
+    private fun syncOverlayAfterStateTransition() {
+        val current = timerEngine.state.value
+        if (current.phase == TimerPhase.BREAK) {
+            hideOverlay()
+        } else if (autoShowOverlayEnabled && current.phase == TimerPhase.WORK && current.status == TimerRunStatus.RUNNING) {
+            showOverlayIfPermitted()
+        }
+    }
+
     private fun showOverlayIfPermitted() {
+        if (timerEngine.state.value.phase == TimerPhase.BREAK) {
+            hideOverlay()
+            return
+        }
         if (Settings.canDrawOverlays(this)) {
             overlayManager.show(timerEngine.state.value)
             timerEngine.setOverlayVisible(true)

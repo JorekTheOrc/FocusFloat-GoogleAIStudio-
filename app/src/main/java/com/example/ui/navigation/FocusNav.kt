@@ -85,9 +85,12 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val presets by viewModel.presets.collectAsStateWithLifecycle()
+    val presetCatalog by viewModel.presetCatalog.collectAsStateWithLifecycle()
     val quickPresets by viewModel.quickPresets.collectAsStateWithLifecycle()
     val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
+    val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
     val isSoundPlaying by viewModel.isSoundPlaying.collectAsStateWithLifecycle()
 
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -192,7 +195,11 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 timerState = timerState,
                                 settings = settings,
                                 quickPresets = quickPresets,
+                                presets = presets,
+                                history = history,
                                 tagHistory = tagHistory,
+                                titleColors = titleColors,
+                                titleColorMap = titleColorMap,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 onTogglePlayPause = {
@@ -202,7 +209,7 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onStartNextPhase = { viewModel.startNextPhase(context) },
                                 onStopAndReset = { viewModel.stopAndReset(context) },
                                 onSkipPhase = { viewModel.skipPhase() },
-                                onExtendFiveMinutes = { viewModel.extendTimerByFiveMinutes() },
+                                onAdjustMinutes = { delta -> viewModel.adjustTimerMinutes(delta) },
                                 onSwitchPhase = { viewModel.switchPhase(it) },
                                 onToggleOverlay = {
                                     requestNotificationPermissionIfNeeded()
@@ -211,8 +218,8 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onRequestOverlayPermission = { openOverlayPermissionSettings(context) },
                                 onRequestNotificationPermission = { requestNotificationPermissionIfNeeded() },
                                 onStopSound = { viewModel.stopSound(context) },
-                                onSaveSessionSetup = { wMin, bMin, wTitle, bTitle, desc, tags ->
-                                    viewModel.saveSessionSetup(wMin, bMin, wTitle, bTitle, desc, tags)
+                                onSaveSessionSetup = { wMin, bMin, wTitle, bTitle, desc, tags, colorArgb ->
+                                    viewModel.saveSessionSetup(wMin, bMin, wTitle, bTitle, desc, tags, colorArgb)
                                 },
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
@@ -229,15 +236,21 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
 
                         composable(FocusDestination.PRESETS.route) {
                             PresetsScreen(
+                                catalogItems = presetCatalog,
                                 presets = presets,
+                                history = history,
                                 tagHistory = tagHistory,
-                                onStartPreset = { preset ->
+                                titleColors = titleColors,
+                                titleColorMap = titleColorMap,
+                                onStartItem = { item ->
                                     requestNotificationPermissionIfNeeded()
-                                    viewModel.applyPreset(context, preset, startImmediately = true)
+                                    viewModel.applyCatalogPreset(context, item, startImmediately = true)
                                     navigateTo(FocusDestination.TIMER)
                                 },
-                                onSavePreset = { viewModel.savePreset(it) },
-                                onTogglePin = { viewModel.togglePresetPinned(it) },
+                                onSavePreset = { preset, colorArgb ->
+                                    viewModel.savePreset(preset, colorArgb)
+                                },
+                                onTogglePin = { viewModel.toggleCatalogPresetPinned(it) },
                                 onDeletePreset = { viewModel.deletePreset(it) },
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
@@ -248,6 +261,18 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                         composable(FocusDestination.HISTORY.route) {
                             HistoryScreen(
                                 sessions = history,
+                                presets = presets,
+                                tagHistory = tagHistory,
+                                titleColors = titleColors,
+                                titleColorMap = titleColorMap,
+                                nonWorkSinceMillis = if (timerState.nonWorkSinceMillis > 0L) {
+                                    timerState.nonWorkSinceMillis
+                                } else {
+                                    settings.lastNonWorkSinceMillis
+                                },
+                                onUpdateSession = { session, colorArgb ->
+                                    viewModel.updateHistoryItem(session, colorArgb)
+                                },
                                 onDeleteSession = { viewModel.deleteHistoryItem(it) },
                                 onClearHistory = { viewModel.clearHistory() },
                                 onRenameTagEverywhere = { oldTag, newTag ->

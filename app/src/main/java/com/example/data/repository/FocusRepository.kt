@@ -8,6 +8,10 @@ import com.example.data.local.SessionHistoryDao
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryDao
 import com.example.data.local.TagHistoryEntity
+import com.example.data.local.TitleColorDao
+import com.example.data.local.TitleColorEntity
+import com.example.data.model.IntervalType
+import com.example.data.model.TitleColorHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +20,7 @@ class FocusRepository(
     private val presetDao: PresetDao,
     private val sessionHistoryDao: SessionHistoryDao,
     private val tagHistoryDao: TagHistoryDao,
+    private val titleColorDao: TitleColorDao,
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) {
     private val seedMutex = Mutex()
@@ -23,6 +28,7 @@ class FocusRepository(
     val presets: Flow<List<PresetEntity>> = presetDao.observeAll()
     val history: Flow<List<SessionHistoryEntity>> = sessionHistoryDao.observeAll()
     val tagHistory: Flow<List<TagHistoryEntity>> = tagHistoryDao.observeAll()
+    val titleColors: Flow<List<TitleColorEntity>> = titleColorDao.observeAll()
 
     suspend fun ensureDefaultPresetsSeeded() {
         seedMutex.withLock {
@@ -69,11 +75,80 @@ class FocusRepository(
                     )
                 )
             }
+            ensureColorsForExistingTitlesLocked()
         }
     }
 
-    suspend fun savePreset(preset: PresetEntity): Long {
+    private suspend fun ensureColorsForExistingTitlesLocked() {
+        val existingMap = titleColorDao.getAllOnce().associateBy { it.normalizedTitle }.toMutableMap()
+        val usedColors = existingMap.values.map { it.colorArgb }.toMutableSet()
+        val toInsert = mutableListOf<TitleColorEntity>()
+        val now = System.currentTimeMillis()
+
+        presetDao.getAllOnce().forEach { preset ->
+            val clean = TitleColorHelper.cleanDisplayTitle(preset.title)
+            val key = clean.lowercase()
+            if (key.isNotEmpty() && !existingMap.containsKey(key)) {
+                val color = TitleColorHelper.pickColorForNewTitle(clean, usedColors)
+                usedColors.add(color)
+                val entry = TitleColorEntity(key, clean, color, now)
+                existingMap[key] = entry
+                toInsert.add(entry)
+            }
+        }
+        sessionHistoryDao.getAllOnce()
+            .asSequence()
+            .filter { it.type == IntervalType.WORK }
+            .forEach { session ->
+                val clean = TitleColorHelper.cleanDisplayTitle(session.title)
+                val key = clean.lowercase()
+                if (key.isNotEmpty() && !existingMap.containsKey(key)) {
+                    val color = TitleColorHelper.pickColorForNewTitle(clean, usedColors)
+                    usedColors.add(color)
+                    val entry = TitleColorEntity(key, clean, color, now)
+                    existingMap[key] = entry
+                    toInsert.add(entry)
+                }
+            }
+        if (toInsert.isNotEmpty()) {
+            titleColorDao.upsertAll(toInsert)
+        }
+    }
+
+    suspend fun ensureTitleColor(title: String, explicitColorArgb: Long? = null) {
+        val clean = TitleColorHelper.cleanDisplayTitle(title)
+        val key = clean.lowercase()
+        if (key.isEmpty()) return
+
+        if (explicitColorArgb != null) {
+            titleColorDao.upsert(
+                TitleColorEntity(
+                    normalizedTitle = key,
+                    title = clean,
+                    colorArgb = explicitColorArgb,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            return
+        }
+
+        if (titleColorDao.getByNormalizedTitle(key) == null) {
+            val used = titleColorDao.getAllOnce().map { it.colorArgb }.toSet()
+            val picked = TitleColorHelper.pickColorForNewTitle(clean, used)
+            titleColorDao.upsert(
+                TitleColorEntity(
+                    normalizedTitle = key,
+                    title = clean,
+                    colorArgb = picked,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    suspend fun savePreset(preset: PresetEntity, explicitColorArgb: Long? = null): Long {
         recordTagsUsed(preset.tags)
+        ensureTitleColor(preset.title, explicitColorArgb)
         return if (preset.id == 0L) {
             presetDao.insert(preset)
         } else {
@@ -136,8 +211,23 @@ class FocusRepository(
     }
 
     suspend fun logSession(session: SessionHistoryEntity): Long {
-        recordTagsUsed(session.tags)
+        if (session.type == IntervalType.WORK) {
+            ensureTitleColor(session.title)
+            if (session.tags.isNotEmpty()) {
+                recordTagsUsed(session.tags)
+            }
+        }
         return sessionHistoryDao.insert(session)
+    }
+
+    suspend fun updateHistoryItem(session: SessionHistoryEntity, explicitColorArgb: Long? = null) {
+        if (session.type == IntervalType.WORK) {
+            ensureTitleColor(session.title, explicitColorArgb)
+        }
+        if (session.tags.isNotEmpty()) {
+            recordTagsUsed(session.tags)
+        }
+        sessionHistoryDao.update(session)
     }
 
     suspend fun deleteHistoryItem(id: Long) {
@@ -216,6 +306,7 @@ class FocusRepository(
             presets = presetDao.getAllOnce(),
             history = sessionHistoryDao.getAllOnce(),
             tagHistory = tagHistoryDao.getAllOnce(),
+            titleColors = titleColorDao.getAllOnce(),
             settings = settings,
         )
     }
@@ -231,6 +322,7 @@ class FocusRepository(
                     sessionHistoryDao.deleteAll()
                     presetDao.deleteAll()
                     tagHistoryDao.deleteAll()
+                    titleColorDao.deleteAll()
 
                     if (payload.presets.isNotEmpty()) {
                         presetDao.insertAll(payload.presets.map { it.copy(id = 0L) })
@@ -241,6 +333,10 @@ class FocusRepository(
                     if (payload.tagHistory.isNotEmpty()) {
                         tagHistoryDao.upsertAll(payload.tagHistory)
                     }
+                    if (payload.titleColors.isNotEmpty()) {
+                        titleColorDao.upsertAll(payload.titleColors)
+                    }
+                    ensureColorsForExistingTitlesLocked()
                 }
                 settingsRepository.restoreAll(payload.settings)
             }
@@ -295,6 +391,16 @@ class FocusRepository(
                     if (derivedTags.isNotEmpty()) {
                         recordTagsUsed(derivedTags)
                     }
+
+                    val existingColors = titleColorDao.getAllOnce().associateBy { it.normalizedTitle }
+                    val mergedColors = payload.titleColors.mapNotNull { incoming ->
+                        val cur = existingColors[incoming.normalizedTitle]
+                        if (cur == null || incoming.updatedAt > cur.updatedAt) incoming else null
+                    }
+                    if (mergedColors.isNotEmpty()) {
+                        titleColorDao.upsertAll(mergedColors)
+                    }
+                    ensureColorsForExistingTitlesLocked()
                 }
             }
         }

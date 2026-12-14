@@ -19,4 +19,13 @@ data class SessionHistoryEntity(
     val startTimeMillis: Long,
     val endTimeMillis: Long,
     val status: SessionStatus,
-)
+    val plannedEndTimeMillis: Long = 0L,
+) {
+    fun resolvedPlannedEndTimeMillis(): Long {
+        return if (plannedEndTimeMillis > 0L) {
+            plannedEndTimeMillis
+        } else {
+            startTimeMillis + plannedDurationSec.coerceAtLeast(0) * 1000L
+        }
+    }
+}

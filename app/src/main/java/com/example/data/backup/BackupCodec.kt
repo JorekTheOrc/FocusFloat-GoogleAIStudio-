@@ -3,9 +3,11 @@ package com.example.data.backup
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
+import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
 import com.example.data.model.SessionStatus
 import com.example.data.model.SoundSourceType
+import com.example.data.model.TitleColorHelper
 import com.example.data.repository.AppSettings
 
 enum class ImportMode {
@@ -19,6 +21,7 @@ data class BackupPayload(
     val presets: List<PresetEntity> = emptyList(),
     val history: List<SessionHistoryEntity> = emptyList(),
     val tagHistory: List<TagHistoryEntity> = emptyList(),
+    val titleColors: List<TitleColorEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
 ) {
     companion object {
@@ -66,7 +69,17 @@ object BackupCodec {
             if (index < payload.tagHistory.lastIndex) sb.append(',')
             sb.append('\n')
         }
-        sb.append(if (payload.tagHistory.isNotEmpty()) "  ]\n" else "]\n")
+        sb.append(if (payload.tagHistory.isNotEmpty()) "  ],\n" else "],\n")
+
+        sb.append("  \"titleColors\": [")
+        if (payload.titleColors.isNotEmpty()) sb.append('\n')
+        payload.titleColors.forEachIndexed { index, colorEntry ->
+            sb.append("    ")
+            appendTitleColor(sb, colorEntry)
+            if (index < payload.titleColors.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append(if (payload.titleColors.isNotEmpty()) "  ]\n" else "]\n")
         sb.append("}\n")
         return sb.toString()
     }
@@ -101,12 +114,17 @@ object BackupCodec {
             (item as? Map<*, *>)?.let(::parseTagHistory)
         } ?: emptyList()
 
+        val titleColors = (parsed["titleColors"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseTitleColor)
+        } ?: emptyList()
+
         return BackupPayload(
             schemaVersion = schemaVersion,
             exportedAtMillis = exportedAtMillis,
             presets = presets,
             history = history,
             tagHistory = tagHistory,
+            titleColors = titleColors,
             settings = settings,
         )
     }
@@ -128,7 +146,8 @@ object BackupCodec {
         sb.append("    \"sessionDescription\": ").append(quote(s.sessionDescription)).append(",\n")
         sb.append("    \"sessionTags\": ").append(encodeStringArray(s.sessionTags)).append(",\n")
         sb.append("    \"overlayX\": ").append(s.overlayX).append(",\n")
-        sb.append("    \"overlayY\": ").append(s.overlayY).append('\n')
+        sb.append("    \"overlayY\": ").append(s.overlayY).append(",\n")
+        sb.append("    \"lastNonWorkSinceMillis\": ").append(s.lastNonWorkSinceMillis).append('\n')
         sb.append("  }")
     }
 
@@ -156,6 +175,7 @@ object BackupCodec {
         sb.append("\"actualDurationSec\":").append(h.actualDurationSec).append(',')
         sb.append("\"startTimeMillis\":").append(h.startTimeMillis).append(',')
         sb.append("\"endTimeMillis\":").append(h.endTimeMillis).append(',')
+        sb.append("\"plannedEndTimeMillis\":").append(h.resolvedPlannedEndTimeMillis()).append(',')
         sb.append("\"status\":").append(quote(h.status.name))
         sb.append("}")
     }
@@ -165,6 +185,15 @@ object BackupCodec {
         sb.append("\"name\":").append(quote(t.name)).append(',')
         sb.append("\"useCount\":").append(t.useCount).append(',')
         sb.append("\"lastUsedMillis\":").append(t.lastUsedMillis)
+        sb.append("}")
+    }
+
+    private fun appendTitleColor(sb: StringBuilder, c: TitleColorEntity) {
+        sb.append("{")
+        sb.append("\"normalizedTitle\":").append(quote(c.normalizedTitle)).append(',')
+        sb.append("\"title\":").append(quote(c.title)).append(',')
+        sb.append("\"colorArgb\":").append(c.colorArgb).append(',')
+        sb.append("\"updatedAt\":").append(c.updatedAt)
         sb.append("}")
     }
 
@@ -191,6 +220,7 @@ object BackupCodec {
             sessionTags = map.stringList("sessionTags"),
             overlayX = map.intOrDefault("overlayX", defaults.overlayX),
             overlayY = map.intOrDefault("overlayY", defaults.overlayY),
+            lastNonWorkSinceMillis = map.longOrDefault("lastNonWorkSinceMillis", defaults.lastNonWorkSinceMillis).coerceAtLeast(0L),
         )
     }
 
@@ -221,6 +251,13 @@ object BackupCodec {
 
         val startMillis = map.longOrDefault("startTimeMillis", 0L)
         val endMillis = map.longOrDefault("endTimeMillis", startMillis)
+        val plannedDurationSec = map.intOrDefault("plannedDurationSec", 25 * 60).coerceAtLeast(1)
+        val rawPlannedEnd = map.longOrDefault("plannedEndTimeMillis", 0L)
+        val plannedEndMillis = if (rawPlannedEnd > 0L) {
+            rawPlannedEnd
+        } else {
+            startMillis + plannedDurationSec * 1000L
+        }
 
         return SessionHistoryEntity(
             id = 0L,
@@ -228,11 +265,12 @@ object BackupCodec {
             description = map.stringOrNull("description") ?: "",
             tags = map.stringList("tags"),
             type = type,
-            plannedDurationSec = map.intOrDefault("plannedDurationSec", 25 * 60).coerceAtLeast(1),
+            plannedDurationSec = plannedDurationSec,
             actualDurationSec = map.intOrDefault("actualDurationSec", 0).coerceAtLeast(0),
             startTimeMillis = startMillis,
             endTimeMillis = endMillis,
             status = status,
+            plannedEndTimeMillis = plannedEndMillis,
         )
     }
 
@@ -242,6 +280,20 @@ object BackupCodec {
             name = name,
             useCount = map.intOrDefault("useCount", 1).coerceAtLeast(1),
             lastUsedMillis = map.longOrDefault("lastUsedMillis", System.currentTimeMillis()),
+        )
+    }
+
+    private fun parseTitleColor(map: Map<*, *>): TitleColorEntity? {
+        val rawTitle = map.stringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val key = map.stringOrNull("normalizedTitle")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: TitleColorHelper.normalizeTitleKey(rawTitle)
+        val colorArgb = map.longOrDefault("colorArgb", 0L)
+        if (colorArgb == 0L) return null
+        return TitleColorEntity(
+            normalizedTitle = key,
+            title = rawTitle,
+            colorArgb = colorArgb,
+            updatedAt = map.longOrDefault("updatedAt", System.currentTimeMillis()),
         )
     }
 

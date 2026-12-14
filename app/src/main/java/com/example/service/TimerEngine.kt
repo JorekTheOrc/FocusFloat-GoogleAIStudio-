@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 enum class TimerPhase {
     WORK,
@@ -50,6 +51,7 @@ data class TimerState(
     val isSoundPlaying: Boolean = false,
     val isOverlayVisible: Boolean = false,
     val completedWorkCount: Int = 0,
+    val nonWorkSinceMillis: Long = 0L,
 ) {
     val activeTitle: String
         get() = if (phase == TimerPhase.WORK) workTitle else breakTitle
@@ -86,6 +88,8 @@ class TimerEngine(
     private var tickerJob: Job? = null
     private var segmentStartRealtimeMs: Long = 0L
     private var accumulatedActiveMsBeforeSegment: Long = 0L
+    private var lastNonWorkSinceMs: Long = 0L
+    private var hasSeededNonWorkTimestamp = false
 
     init {
         scope.launch {
@@ -94,6 +98,12 @@ class TimerEngine(
         scope.launch {
             settingsRepository.settings.collect { settings ->
                 currentSettings = settings
+                if (!hasSeededNonWorkTimestamp) {
+                    hasSeededNonWorkTimestamp = true
+                    if (lastNonWorkSinceMs == 0L && settings.lastNonWorkSinceMillis > 0L) {
+                        lastNonWorkSinceMs = settings.lastNonWorkSinceMillis
+                    }
+                }
                 _state.update { current ->
                     val workSec = settings.workDurationMinutes * 60
                     val breakSec = settings.breakDurationMinutes * 60
@@ -108,6 +118,7 @@ class TimerEngine(
                             breakDurationSec = breakSec,
                             totalPhaseSec = phaseSec,
                             remainingSec = phaseSec,
+                            nonWorkSinceMillis = lastNonWorkSinceMs,
                         )
                     } else {
                         current.copy(
@@ -117,6 +128,7 @@ class TimerEngine(
                             sessionTags = settings.sessionTags,
                             workDurationSec = workSec,
                             breakDurationSec = breakSec,
+                            nonWorkSinceMillis = lastNonWorkSinceMs,
                         )
                     }
                 }
@@ -169,6 +181,8 @@ class TimerEngine(
         val elapsedSec = (accumulatedActiveMsBeforeSegment / 1000L).toInt()
         val remaining = (snapshot.totalPhaseSec - elapsedSec).coerceAtLeast(0)
 
+        markNonWorkSince(clock.currentTimeMs())
+
         _state.update {
             it.copy(
                 status = TimerRunStatus.PAUSED,
@@ -207,8 +221,11 @@ class TimerEngine(
                     plannedSec = snapshot.totalPhaseSec,
                     actualSec = activeSec.coerceAtMost(snapshot.totalPhaseSec),
                     startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.INTERRUPTED,
+                    status = SessionStatus.COMPLETED,
                 )
+            }
+            if (snapshot.status == TimerRunStatus.RUNNING) {
+                markNonWorkSince(clock.currentTimeMs())
             }
         }
 
@@ -246,8 +263,11 @@ class TimerEngine(
                     plannedSec = snapshot.totalPhaseSec,
                     actualSec = activeSec.coerceAtMost(snapshot.totalPhaseSec),
                     startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.INTERRUPTED,
+                    status = SessionStatus.COMPLETED,
                 )
+            }
+            if (snapshot.status == TimerRunStatus.RUNNING) {
+                markNonWorkSince(clock.currentTimeMs())
             }
         }
 
@@ -305,9 +325,10 @@ class TimerEngine(
             TimerRunStatus.AWAITING_NEXT -> {
                 soundAlertManager.stop()
                 tickerJob?.cancel()
+                val startMs = clock.currentTimeMs()
+                flushPassiveBreakIfNeeded(startMs)
                 accumulatedActiveMsBeforeSegment = 0L
                 segmentStartRealtimeMs = clock.elapsedRealtimeMs()
-                val startMs = clock.currentTimeMs()
                 _state.update {
                     it.copy(
                         status = TimerRunStatus.RUNNING,
@@ -320,6 +341,83 @@ class TimerEngine(
                 launchTicker()
             }
             TimerRunStatus.IDLE -> Unit
+        }
+    }
+
+    fun adjustTimeMinutes(deltaMinutes: Int) {
+        if (deltaMinutes == 0) return
+        val snapshot = _state.value
+
+        when (snapshot.status) {
+            TimerRunStatus.IDLE -> {
+                val isWork = snapshot.phase == TimerPhase.WORK
+                val currentWorkMin = (snapshot.workDurationSec / 60).coerceIn(1, 180)
+                val currentBreakMin = (snapshot.breakDurationSec / 60).coerceIn(1, 90)
+                val nextWorkMin = if (isWork) {
+                    computeAdjustedIdleMinutes(currentWorkMin, deltaMinutes, isWork = true)
+                } else {
+                    currentWorkMin
+                }
+                val nextBreakMin = if (!isWork) {
+                    computeAdjustedIdleMinutes(currentBreakMin, deltaMinutes, isWork = false)
+                } else {
+                    currentBreakMin
+                }
+                val nextWorkSec = nextWorkMin * 60
+                val nextBreakSec = nextBreakMin * 60
+                val nextPhaseSec = if (isWork) nextWorkSec else nextBreakSec
+
+                _state.update {
+                    it.copy(
+                        workDurationSec = nextWorkSec,
+                        breakDurationSec = nextBreakSec,
+                        totalPhaseSec = nextPhaseSec,
+                        remainingSec = nextPhaseSec,
+                    )
+                }
+
+                scope.launch {
+                    settingsRepository.setIntervalConfiguration(
+                        workMinutes = nextWorkMin,
+                        breakMinutes = nextBreakMin,
+                        workTitle = snapshot.workTitle,
+                        breakTitle = snapshot.breakTitle,
+                    )
+                }
+            }
+            TimerRunStatus.RUNNING -> {
+                val activeSec = computeActiveElapsedSec(snapshot)
+                val adjusted = computeAdjustedActiveBounds(
+                    totalPhaseSec = snapshot.totalPhaseSec,
+                    elapsedActiveSec = activeSec,
+                    deltaMinutes = deltaMinutes,
+                )
+                _state.update {
+                    it.copy(
+                        totalPhaseSec = adjusted.totalSec,
+                        remainingSec = adjusted.remainingSec,
+                        elapsedActiveSec = activeSec,
+                    )
+                }
+            }
+            TimerRunStatus.PAUSED -> {
+                val adjusted = computeAdjustedActiveBounds(
+                    totalPhaseSec = snapshot.totalPhaseSec,
+                    elapsedActiveSec = snapshot.elapsedActiveSec,
+                    deltaMinutes = deltaMinutes,
+                )
+                _state.update {
+                    it.copy(
+                        totalPhaseSec = adjusted.totalSec,
+                        remainingSec = adjusted.remainingSec,
+                    )
+                }
+            }
+            TimerRunStatus.AWAITING_NEXT -> {
+                if (deltaMinutes > 0) {
+                    extendCurrentPhase(deltaMinutes)
+                }
+            }
         }
     }
 
@@ -362,8 +460,11 @@ class TimerEngine(
                     plannedSec = snapshot.totalPhaseSec,
                     actualSec = activeSec.coerceAtMost(snapshot.totalPhaseSec),
                     startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.INTERRUPTED,
+                    status = SessionStatus.COMPLETED,
                 )
+            }
+            if (snapshot.status == TimerRunStatus.RUNNING) {
+                markNonWorkSince(clock.currentTimeMs())
             }
         }
 
@@ -418,9 +519,11 @@ class TimerEngine(
 
     private fun startNewPhaseRun(phase: TimerPhase, totalSec: Int) {
         tickerJob?.cancel()
+        val startMs = clock.currentTimeMs()
+        flushPassiveBreakIfNeeded(startMs)
+
         accumulatedActiveMsBeforeSegment = 0L
         segmentStartRealtimeMs = clock.elapsedRealtimeMs()
-        val startMs = clock.currentTimeMs()
 
         _state.update {
             it.copy(
@@ -437,6 +540,7 @@ class TimerEngine(
 
     private fun resumeCurrentPhase() {
         tickerJob?.cancel()
+        flushPassiveBreakIfNeeded(clock.currentTimeMs())
         segmentStartRealtimeMs = clock.elapsedRealtimeMs()
         _state.update { it.copy(status = TimerRunStatus.RUNNING) }
         launchTicker()
@@ -472,6 +576,7 @@ class TimerEngine(
         tickerJob = null
         accumulatedActiveMsBeforeSegment = 0L
 
+        val completedAtMs = clock.currentTimeMs()
         logSession(
             title = snapshot.activeTitle,
             description = snapshot.sessionDescription,
@@ -482,6 +587,7 @@ class TimerEngine(
             startMillis = snapshot.sessionStartMillis,
             status = SessionStatus.COMPLETED,
         )
+        markNonWorkSince(completedAtMs)
 
         val updatedCompletedWork = if (snapshot.phase == TimerPhase.WORK) {
             snapshot.completedWorkCount + 1
@@ -517,6 +623,36 @@ class TimerEngine(
         }
     }
 
+    private fun flushPassiveBreakIfNeeded(nowMs: Long) {
+        val gapEntry = buildPassiveBreakIfEligible(
+            lastNonWorkSinceMillis = lastNonWorkSinceMs,
+            nowMillis = nowMs,
+            breakTitle = currentSettings.breakTitle,
+        )
+        if (gapEntry != null) {
+            scope.launch {
+                focusRepository.logSession(gapEntry)
+            }
+        }
+        clearNonWorkSince()
+    }
+
+    private fun markNonWorkSince(timestampMs: Long) {
+        lastNonWorkSinceMs = timestampMs.coerceAtLeast(0L)
+        _state.update { it.copy(nonWorkSinceMillis = lastNonWorkSinceMs) }
+        scope.launch {
+            settingsRepository.setLastNonWorkSince(lastNonWorkSinceMs)
+        }
+    }
+
+    private fun clearNonWorkSince() {
+        lastNonWorkSinceMs = 0L
+        _state.update { it.copy(nonWorkSinceMillis = 0L) }
+        scope.launch {
+            settingsRepository.setLastNonWorkSince(0L)
+        }
+    }
+
     private fun computeActiveElapsedSec(snapshot: TimerState): Int {
         val totalMs = if (snapshot.status == TimerRunStatus.RUNNING) {
             accumulatedActiveMsBeforeSegment + (clock.elapsedRealtimeMs() - segmentStartRealtimeMs).coerceAtLeast(0L)
@@ -538,19 +674,93 @@ class TimerEngine(
     ) {
         val now = clock.currentTimeMs()
         val safeStart = if (startMillis > 0L) startMillis else now - actualSec * 1000L
+        val plannedEndMillis = safeStart + plannedSec.coerceAtLeast(0) * 1000L
+        val isWork = phase == TimerPhase.WORK
         scope.launch {
             focusRepository.logSession(
                 SessionHistoryEntity(
                     title = title,
-                    description = description.trim(),
-                    tags = tags,
-                    type = if (phase == TimerPhase.WORK) IntervalType.WORK else IntervalType.BREAK,
+                    // Break entries never copy work description or tags so tag stats reflect pure focus work
+                    description = if (isWork) description.trim() else "",
+                    tags = if (isWork) tags else emptyList(),
+                    type = if (isWork) IntervalType.WORK else IntervalType.BREAK,
                     plannedDurationSec = plannedSec,
                     actualDurationSec = actualSec,
                     startTimeMillis = safeStart,
                     endTimeMillis = now,
                     status = status,
+                    plannedEndTimeMillis = plannedEndMillis,
                 )
+            )
+        }
+    }
+
+    data class AdjustedTimerBounds(
+        val totalSec: Int,
+        val remainingSec: Int,
+    )
+
+    companion object {
+        const val MIN_PASSIVE_BREAK_MS = 60_000L
+
+        fun computeAdjustedIdleMinutes(
+            currentMinutes: Int,
+            deltaMinutes: Int,
+            isWork: Boolean,
+        ): Int {
+            val maxMinutes = if (isWork) 180 else 90
+            return (currentMinutes + deltaMinutes).coerceIn(1, maxMinutes)
+        }
+
+        fun computeAdjustedActiveBounds(
+            totalPhaseSec: Int,
+            elapsedActiveSec: Int,
+            deltaMinutes: Int,
+            maxTotalSec: Int = 240 * 60,
+            minRemainingSec: Int = 60,
+        ): AdjustedTimerBounds {
+            val safeElapsed = elapsedActiveSec.coerceAtLeast(0)
+            val currentRemaining = (totalPhaseSec - safeElapsed).coerceAtLeast(0)
+            val deltaSec = deltaMinutes * 60
+            val newRemaining = if (deltaSec >= 0) {
+                (currentRemaining + deltaSec).coerceAtMost((maxTotalSec - safeElapsed).coerceAtLeast(0))
+            } else {
+                val floorRemaining = minOf(currentRemaining, minRemainingSec)
+                (currentRemaining + deltaSec).coerceAtLeast(floorRemaining)
+            }
+            val newTotal = (safeElapsed + newRemaining).coerceAtLeast(safeElapsed).coerceAtMost(maxTotalSec)
+            return AdjustedTimerBounds(totalSec = newTotal, remainingSec = newRemaining)
+        }
+
+        fun isSameCalendarDay(firstMillis: Long, secondMillis: Long): Boolean {
+            if (firstMillis <= 0L || secondMillis <= 0L) return false
+            val c1 = Calendar.getInstance().apply { timeInMillis = firstMillis }
+            val c2 = Calendar.getInstance().apply { timeInMillis = secondMillis }
+            return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+                c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+        }
+
+        fun buildPassiveBreakIfEligible(
+            lastNonWorkSinceMillis: Long,
+            nowMillis: Long,
+            breakTitle: String,
+        ): SessionHistoryEntity? {
+            if (lastNonWorkSinceMillis <= 0L || nowMillis <= lastNonWorkSinceMillis) return null
+            if (!isSameCalendarDay(lastNonWorkSinceMillis, nowMillis)) return null
+            val gapMs = nowMillis - lastNonWorkSinceMillis
+            if (gapMs < MIN_PASSIVE_BREAK_MS) return null
+            val gapSec = (gapMs / 1000L).toInt().coerceAtLeast(60)
+            return SessionHistoryEntity(
+                title = breakTitle.trim().ifEmpty { "Перерыв" },
+                description = "",
+                tags = emptyList(),
+                type = IntervalType.BREAK,
+                plannedDurationSec = gapSec,
+                actualDurationSec = gapSec,
+                startTimeMillis = lastNonWorkSinceMillis,
+                endTimeMillis = nowMillis,
+                status = SessionStatus.COMPLETED,
+                plannedEndTimeMillis = nowMillis,
             )
         }
     }

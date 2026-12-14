@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -49,8 +51,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,22 +70,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.PresetEntity
+import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
+import com.example.data.local.TitleColorEntity
+import com.example.data.model.TitleColorHelper
+import com.example.ui.PresetCatalogItem
+import com.example.ui.components.TitleColorPickerSection
+import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.BreakEmerald
 import com.example.ui.theme.WorkIndigo
 
 @Composable
 fun PresetsScreen(
+    catalogItems: List<PresetCatalogItem>,
     presets: List<PresetEntity>,
+    history: List<SessionHistoryEntity>,
     tagHistory: List<TagHistoryEntity>,
-    onStartPreset: (PresetEntity) -> Unit,
-    onSavePreset: (PresetEntity) -> Unit,
-    onTogglePin: (PresetEntity) -> Unit,
+    titleColors: List<TitleColorEntity>,
+    titleColorMap: Map<String, Long>,
+    onStartItem: (PresetCatalogItem) -> Unit,
+    onSavePreset: (PresetEntity, Long?) -> Unit,
+    onTogglePin: (PresetCatalogItem) -> Unit,
     onDeletePreset: (Long) -> Unit,
     onRenameTagEverywhere: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var editingPreset by remember { mutableStateOf<PresetEntity?>(null) }
+    var editingItem by remember { mutableStateOf<PresetCatalogItem?>(null) }
     var isCreating by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -124,7 +139,7 @@ fun PresetsScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (presets.isEmpty()) {
+                if (catalogItems.isEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize(),
@@ -161,13 +176,19 @@ fun PresetsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(presets, key = { it.id }) { preset ->
+                        items(catalogItems, key = { it.key }) { item ->
+                            val titleColor = resolveSessionDisplayColor(
+                                title = item.title,
+                                isWork = true,
+                                titleColorMap = titleColorMap,
+                            )
                             PresetManagementCard(
-                                preset = preset,
-                                onStart = { onStartPreset(preset) },
-                                onTogglePin = { onTogglePin(preset) },
-                                onEdit = { editingPreset = preset },
-                                onDelete = { onDeletePreset(preset.id) },
+                                item = item,
+                                titleColor = titleColor,
+                                onStart = { onStartItem(item) },
+                                onTogglePin = { onTogglePin(item) },
+                                onEdit = { editingItem = item },
+                                onDelete = item.presetId?.let { id -> { onDeletePreset(id) } },
                             )
                         }
                     }
@@ -176,26 +197,32 @@ fun PresetsScreen(
         }
     }
 
-    if (isCreating || editingPreset != null) {
+    if (isCreating || editingItem != null) {
         val defaultBreakTitle = stringResource(R.string.default_break_title)
-        PresetEditorDialog(
-            initial = editingPreset ?: PresetEntity(
+        val initialEntity = editingItem?.toPresetEntity(defaultCreatedAtMillis = System.currentTimeMillis())
+            ?: PresetEntity(
                 title = "",
                 workMinutes = 25,
                 breakMinutes = 5,
                 breakTitle = defaultBreakTitle,
-            ),
-            isEditing = editingPreset != null,
+            )
+        PresetEditorDialog(
+            initial = initialEntity,
+            isEditing = editingItem != null,
+            presets = presets,
+            history = history,
             tagHistory = tagHistory,
+            titleColors = titleColors,
+            titleColorMap = titleColorMap,
             onRenameTagEverywhere = onRenameTagEverywhere,
             onDismiss = {
                 isCreating = false
-                editingPreset = null
+                editingItem = null
             },
-            onSave = { saved ->
-                onSavePreset(saved)
+            onSave = { saved, chosenColorArgb ->
+                onSavePreset(saved, chosenColorArgb)
                 isCreating = false
-                editingPreset = null
+                editingItem = null
             },
         )
     }
@@ -204,60 +231,108 @@ fun PresetsScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PresetManagementCard(
-    preset: PresetEntity,
+    item: PresetCatalogItem,
+    titleColor: Color,
     onStart: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
-    val total = (preset.workMinutes + preset.breakMinutes).coerceAtLeast(1)
-    val workFraction = (preset.workMinutes.toFloat() / total).coerceIn(0.15f, 0.90f)
+    val total = (item.workMinutes + item.breakMinutes).coerceAtLeast(1)
+    val workFraction = (item.workMinutes.toFloat() / total).coerceIn(0.15f, 0.90f)
+    val borderColor = titleColor.copy(alpha = if (item.isPinned) 0.65f else 0.45f)
 
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (preset.isPinned) WorkIndigo.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-        ),
+        border = BorderStroke(width = 1.dp, color = borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("preset_card_${preset.id}"),
+            .testTag("preset_card_${item.key}"),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = preset.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (preset.isPinned) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = WorkIndigo.copy(alpha = 0.16f),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.quick_preset_pinned),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = WorkIndigo,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
+                    if (item.isRecent || item.isPinned) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(bottom = 5.dp),
+                        ) {
+                            if (item.isRecent) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = BreakEmerald.copy(alpha = 0.16f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = null,
+                                            tint = BreakEmerald,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = stringResource(R.string.quick_preset_recent),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = BreakEmerald,
+                                        )
+                                    }
+                                }
+                            }
+                            if (item.isPinned) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = WorkIndigo.copy(alpha = 0.16f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = null,
+                                            tint = WorkIndigo,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = stringResource(R.string.quick_preset_pinned),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = WorkIndigo,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(titleColor),
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
-                        text = "${stringResource(R.string.phase_break)}: ${preset.breakTitle}",
+                        text = "${stringResource(R.string.phase_break)}: ${item.breakTitle}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -268,21 +343,21 @@ private fun PresetManagementCard(
                 Row {
                     IconButton(
                         onClick = onTogglePin,
-                        modifier = Modifier.testTag("pin_preset_${preset.id}"),
+                        modifier = Modifier.testTag("pin_preset_${item.key}"),
                     ) {
                         Icon(
-                            imageVector = if (preset.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                            contentDescription = if (preset.isPinned) {
+                            imageVector = if (item.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (item.isPinned) {
                                 stringResource(R.string.unpin_preset)
                             } else {
                                 stringResource(R.string.pin_preset)
                             },
-                            tint = if (preset.isPinned) WorkIndigo else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (item.isPinned) WorkIndigo else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.testTag("edit_preset_${preset.id}"),
+                        modifier = Modifier.testTag("edit_preset_${item.key}"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
@@ -290,23 +365,25 @@ private fun PresetManagementCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("delete_preset_${preset.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.delete),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
+                    if (onDelete != null) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_preset_${item.key}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.delete),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
 
-            if (preset.description.isNotBlank()) {
+            if (item.description.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = preset.description,
+                    text = item.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -314,14 +391,14 @@ private fun PresetManagementCard(
                 )
             }
 
-            if (preset.tags.isNotEmpty()) {
+            if (item.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    preset.tags.forEach { tag ->
-                        TagChipBadge(text = tag, accent = WorkIndigo)
+                    item.tags.forEach { tag ->
+                        TagChipBadge(text = tag, accent = titleColor)
                     }
                 }
             }
@@ -338,7 +415,7 @@ private fun PresetManagementCard(
                     modifier = Modifier
                         .weight(workFraction)
                         .fillMaxHeight()
-                        .background(WorkIndigo),
+                        .background(titleColor),
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Box(
@@ -359,12 +436,12 @@ private fun PresetManagementCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = WorkIndigo.copy(alpha = 0.16f),
+                        color = titleColor.copy(alpha = 0.16f),
                     ) {
                         Text(
-                            text = "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_short, preset.workMinutes)}",
+                            text = "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_short, item.workMinutes)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = WorkIndigo,
+                            color = titleColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
@@ -373,7 +450,7 @@ private fun PresetManagementCard(
                         color = BreakEmerald.copy(alpha = 0.16f),
                     ) {
                         Text(
-                            text = "${stringResource(R.string.phase_break)} ${stringResource(R.string.minutes_short, preset.breakMinutes)}",
+                            text = "${stringResource(R.string.phase_break)} ${stringResource(R.string.minutes_short, item.breakMinutes)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = BreakEmerald,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -384,9 +461,9 @@ private fun PresetManagementCard(
                 Button(
                     onClick = onStart,
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = WorkIndigo),
+                    colors = ButtonDefaults.buttonColors(containerColor = titleColor),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("start_preset_${preset.id}"),
+                    modifier = Modifier.testTag("start_preset_${item.key}"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
@@ -405,10 +482,14 @@ private fun PresetManagementCard(
 private fun PresetEditorDialog(
     initial: PresetEntity,
     isEditing: Boolean,
+    presets: List<PresetEntity>,
+    history: List<SessionHistoryEntity>,
     tagHistory: List<TagHistoryEntity>,
+    titleColors: List<TitleColorEntity>,
+    titleColorMap: Map<String, Long>,
     onRenameTagEverywhere: (String, String) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (PresetEntity) -> Unit,
+    onSave: (PresetEntity, Long?) -> Unit,
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var workMinutes by remember { mutableIntStateOf(initial.workMinutes) }
@@ -417,6 +498,31 @@ private fun PresetEditorDialog(
     var description by remember { mutableStateOf(initial.description) }
     val tags = remember { mutableStateListOf<String>().apply { addAll(initial.tags) } }
     val defaultBreakTitle = stringResource(R.string.default_break_title)
+
+    var titleEditedByUser by remember { mutableStateOf(false) }
+    var autofillAppliedKey by remember { mutableStateOf<String?>(null) }
+    var manuallyPickedColor by remember { mutableStateOf(false) }
+
+    val excludedPresetId = initial.id.takeIf { it > 0L }
+    val initialKey = remember(initial.title) { TitleColorHelper.normalizeTitleKey(initial.title) }
+    val usedColors = remember(titleColors) { titleColors.map { it.colorArgb }.toSet() }
+    var selectedColorArgb by remember {
+        mutableLongStateOf(
+            titleColorMap[initialKey]
+                ?: TitleColorHelper.pickColorForNewTitle(initial.title, usedColors)
+        )
+    }
+
+    val currentKey = TitleColorHelper.normalizeTitleKey(title)
+    LaunchedEffect(currentKey, titleColorMap, manuallyPickedColor) {
+        if (!manuallyPickedColor && currentKey.isNotEmpty()) {
+            val mapped = titleColorMap[currentKey]
+            selectedColorArgb = mapped ?: TitleColorHelper.pickColorForNewTitle(title, usedColors)
+        }
+    }
+
+    val suppressAutofill = (!titleEditedByUser && isEditing && currentKey == initialKey) ||
+        autofillAppliedKey == currentKey
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -431,21 +537,56 @@ private fun PresetEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.preset_name_label)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("preset_name_input"),
+                TitleFieldWithSuggestionsAndAutofill(
+                    title = title,
+                    onTitleChange = { updated ->
+                        title = updated
+                        titleEditedByUser = true
+                        autofillAppliedKey = null
+                    },
+                    label = stringResource(R.string.preset_name_label),
+                    presets = presets,
+                    history = history,
+                    titleColorMap = titleColorMap,
+                    excludedPresetId = excludedPresetId,
+                    suppressAutofillPrompt = suppressAutofill,
+                    onApplyAutofill = { match ->
+                        title = match.title
+                        workMinutes = match.workMinutes
+                        match.breakMinutes?.let { breakMinutes = it }
+                        match.breakTitle?.let { breakTitle = it }
+                        description = match.description
+                        tags.clear()
+                        tags.addAll(match.tags)
+                        match.colorArgb?.let {
+                            selectedColorArgb = it
+                            manuallyPickedColor = false
+                        }
+                        autofillAppliedKey = TitleColorHelper.normalizeTitleKey(match.title)
+                    },
+                    fieldTestTag = "preset_name_input",
                 )
+
+                TitleColorPickerSection(
+                    title = title,
+                    selectedColorArgb = selectedColorArgb,
+                    manuallyPickedColor = manuallyPickedColor,
+                    titleColors = titleColors,
+                    presets = presets,
+                    history = history,
+                    excludedPresetId = excludedPresetId,
+                    onSelectColor = { chosen ->
+                        selectedColorArgb = chosen
+                        manuallyPickedColor = true
+                    },
+                )
+
                 DurationStepperRow(
                     label = stringResource(R.string.preset_work_min_label),
                     minutes = workMinutes,
                     min = 1,
                     max = 180,
-                    accent = WorkIndigo,
+                    accent = Color(selectedColorArgb),
                     onMinutesChange = { workMinutes = it },
                 )
                 DurationStepperRow(
@@ -491,7 +632,8 @@ private fun PresetEditorDialog(
                             description = description.trim(),
                             tags = tags.toList(),
                             isDefault = false,
-                        )
+                        ),
+                        selectedColorArgb,
                     )
                 },
                 modifier = Modifier.testTag("save_preset_button"),

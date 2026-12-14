@@ -62,6 +62,12 @@
     <string name="cd_overlay_close">Закрыть плавающее окно</string>
     <string name="cd_overlay_open_app">Открыть приложение FocusFloat</string>
     <string name="cd_overlay_toggle">Пауза или возобновление таймера</string>
+    <string name="overlay_collapse">Свернуть</string>
+    <string name="overlay_hide">Скрыть</string>
+    <string name="cd_adjust_minus_5">Уменьшить на 5 минут</string>
+    <string name="cd_adjust_minus_1">Уменьшить на 1 минуту</string>
+    <string name="cd_adjust_plus_1">Добавить 1 минуту</string>
+    <string name="cd_adjust_plus_5">Добавить 5 минут</string>
 
     <!-- Presets Screen -->
     <string name="presets_title">Шаблоны и пресеты</string>
@@ -92,12 +98,34 @@
     <string name="metric_completed">Завершено</string>
     <string name="metric_completion_rate">Успешность</string>
     <string name="history_planned_actual">План %1$s • Факт %2$s</string>
+    <string name="history_time_with_planned">%1$s • %2$s – %3$s (план до %4$s)</string>
     <string name="history_empty_title">Журнал пока пуст</string>
     <string name="history_empty_desc">Запустите таймер, чтобы здесь появилась детальная статистика сессий.</string>
-    <string name="history_overview_title">Сводка за день и неделю</string>
+    <string name="history_overview_title">Сводка работы и отдыха</string>
     <string name="history_today_label">Сегодня</string>
     <string name="history_week_label">За 7 дней</string>
     <string name="history_sessions_count">Сессий: %d</string>
+    <string name="history_breaks_value">Перерывы: %s</string>
+    <string name="history_live_break">Текущий перерыв: %s</string>
+    <string name="history_breakdown_title">Аналитика по периоду</string>
+    <string name="breakdown_by_tags">По тегам</string>
+    <string name="breakdown_by_titles">По названиям</string>
+    <string name="breakdown_untagged">Без тега</string>
+    <string name="breakdown_empty">За выбранный период рабочих сессий пока нет.</string>
+    <string name="filter_title_chip">Сессия: %s</string>
+    <string name="edit_history_session_title">Редактировать сессию</string>
+    <string name="session_title_label">Название сессии</string>
+    <string name="session_type_label">Тип интервала</string>
+    <string name="session_status_label">Статус</string>
+    <string name="session_start_time_label">Начало (ЧЧ:ММ)</string>
+    <string name="session_end_time_label">Конец (ЧЧ:ММ)</string>
+    <string name="session_planned_minutes_label">План (мин)</string>
+    <string name="session_planned_end_preview">План до: %s</string>
+    <string name="session_planned_minutes_error">Укажите план в минутах (1–%d)</string>
+    <string name="session_computed_duration">Факт: %s</string>
+    <string name="session_time_format_error">Укажите время в формате ЧЧ:ММ</string>
+    <string name="session_time_order_error">Время окончания должно быть позже начала</string>
+    <string name="cd_edit_session">Редактировать сессию</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Настройки</string>
@@ -173,4 +201,16 @@
     <string name="notif_channel_timer_name">Таймер фокуса</string>
     <string name="notif_channel_timer_desc">Текущий отсчёт таймера и управление сигналом</string>
     <string name="notif_toggle_overlay">Оверлей</string>
+
+    <!-- Title Suggestions, Autofill & Color Picker -->
+    <string name="title_suggestions_label">Ранее использованные названия</string>
+    <string name="title_autofill_found">Найдено совпадение: «%1$s» (%2$d мин)</string>
+    <string name="title_autofill_action">Заполнить</string>
+    <string name="title_color_label">Цвет плашки</string>
+    <string name="title_color_shared_note">Общий для всех сессий и пресетов с таким названием</string>
+    <string name="title_color_conflict_used">Этот цвет уже используется для «%s».</string>
+    <string name="title_color_conflict_shared">Название «%s» уже есть в пресетах/истории — цвет обновится везде.</string>
+    <string name="title_color_pick_three">3 свободных цвета на выбор:</string>
+    <string name="cd_refresh_free_colors">Подобрать ещё 3 свободных цвета</string>
+    <string name="cd_select_color">Выбрать цвет</string>
 </resources>

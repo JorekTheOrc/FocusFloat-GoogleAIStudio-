@@ -62,6 +62,12 @@
     <string name="cd_overlay_close">Close floating window</string>
     <string name="cd_overlay_open_app">Open FocusFloat app</string>
     <string name="cd_overlay_toggle">Pause or resume timer</string>
+    <string name="overlay_collapse">Collapse</string>
+    <string name="overlay_hide">Hide</string>
+    <string name="cd_adjust_minus_5">Subtract 5 minutes</string>
+    <string name="cd_adjust_minus_1">Subtract 1 minute</string>
+    <string name="cd_adjust_plus_1">Add 1 minute</string>
+    <string name="cd_adjust_plus_5">Add 5 minutes</string>
 
     <!-- Presets Screen -->
     <string name="presets_title">Focus Presets</string>
@@ -92,12 +98,34 @@
     <string name="metric_completed">Completed</string>
     <string name="metric_completion_rate">Completion</string>
     <string name="history_planned_actual">Planned %1$s • Actual %2$s</string>
+    <string name="history_time_with_planned">%1$s • %2$s – %3$s (plan until %4$s)</string>
     <string name="history_empty_title">No sessions logged yet</string>
     <string name="history_empty_desc">Start a work or break timer to record detailed completion history.</string>
-    <string name="history_overview_title">Daily &amp; Weekly Focus</string>
+    <string name="history_overview_title">Focus &amp; Break Summary</string>
     <string name="history_today_label">Today</string>
     <string name="history_week_label">Last 7 Days</string>
     <string name="history_sessions_count">%d sessions</string>
+    <string name="history_breaks_value">Breaks: %s</string>
+    <string name="history_live_break">Ongoing break: %s</string>
+    <string name="history_breakdown_title">Focus Breakdown</string>
+    <string name="breakdown_by_tags">By Tags</string>
+    <string name="breakdown_by_titles">By Title</string>
+    <string name="breakdown_untagged">Untagged</string>
+    <string name="breakdown_empty">No work sessions in this period yet.</string>
+    <string name="filter_title_chip">Title: %s</string>
+    <string name="edit_history_session_title">Edit Recorded Session</string>
+    <string name="session_title_label">Session Title</string>
+    <string name="session_type_label">Interval Type</string>
+    <string name="session_status_label">Status</string>
+    <string name="session_start_time_label">Start (HH:MM)</string>
+    <string name="session_end_time_label">End (HH:MM)</string>
+    <string name="session_planned_minutes_label">Planned (min)</string>
+    <string name="session_planned_end_preview">Planned until: %s</string>
+    <string name="session_planned_minutes_error">Enter planned minutes (1–%d)</string>
+    <string name="session_computed_duration">Actual: %s</string>
+    <string name="session_time_format_error">Enter time as HH:MM (00:00–23:59)</string>
+    <string name="session_time_order_error">End time must be after start time</string>
+    <string name="cd_edit_session">Edit session</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -173,4 +201,16 @@
     <string name="notif_channel_timer_name">Focus Timer</string>
     <string name="notif_channel_timer_desc">Ongoing countdown and audio alert controls</string>
     <string name="notif_toggle_overlay">Overlay</string>
+
+    <!-- Title Suggestions, Autofill & Color Picker -->
+    <string name="title_suggestions_label">Previously used titles</string>
+    <string name="title_autofill_found">Match found: “%1$s” (%2$d min)</string>
+    <string name="title_autofill_action">Fill</string>
+    <string name="title_color_label">Badge Color</string>
+    <string name="title_color_shared_note">Applies to all sessions and presets with this name</string>
+    <string name="title_color_conflict_used">Color is already used by “%s”.</string>
+    <string name="title_color_conflict_shared">Title “%s” already exists in presets/history — the color will sync everywhere.</string>
+    <string name="title_color_pick_three">3 free colors to choose from:</string>
+    <string name="cd_refresh_free_colors">Roll 3 other free colors</string>
+    <string name="cd_select_color">Select color</string>
 </resources>

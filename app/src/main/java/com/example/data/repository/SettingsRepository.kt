@@ -36,6 +36,7 @@ data class AppSettings(
     val sessionTags: List<String> = emptyList(),
     val overlayX: Int = 36,
     val overlayY: Int = 220,
+    val lastNonWorkSinceMillis: Long = 0L,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -56,6 +57,7 @@ class SettingsRepository(private val context: Context) {
         val SESSION_TAGS = stringPreferencesKey("session_tags")
         val OVERLAY_X = intPreferencesKey("overlay_x")
         val OVERLAY_Y = intPreferencesKey("overlay_y")
+        val LAST_NON_WORK_SINCE = androidx.datastore.preferences.core.longPreferencesKey("last_non_work_since")
     }
 
     private val defaultWorkTitle = context.getString(R.string.default_work_title)
@@ -81,6 +83,7 @@ class SettingsRepository(private val context: Context) {
             sessionTags = TagCodec.decode(prefs[Keys.SESSION_TAGS]),
             overlayX = prefs[Keys.OVERLAY_X] ?: 36,
             overlayY = prefs[Keys.OVERLAY_Y] ?: 220,
+            lastNonWorkSinceMillis = prefs[Keys.LAST_NON_WORK_SINCE] ?: 0L,
         )
     }
 
@@ -152,6 +155,12 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setLastNonWorkSince(timestampMillis: Long) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LAST_NON_WORK_SINCE] = timestampMillis.coerceAtLeast(0L)
+        }
+    }
+
     suspend fun restoreAll(settings: AppSettings) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.OVERLAY_ALPHA] = settings.overlayAlpha.coerceIn(0.10f, 1.0f)
@@ -178,6 +187,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SESSION_TAGS] = TagCodec.encode(settings.sessionTags)
             prefs[Keys.OVERLAY_X] = settings.overlayX
             prefs[Keys.OVERLAY_Y] = settings.overlayY
+            prefs[Keys.LAST_NON_WORK_SINCE] = settings.lastNonWorkSinceMillis.coerceAtLeast(0L)
         }
     }
 }
