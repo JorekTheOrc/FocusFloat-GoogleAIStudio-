@@ -15,6 +15,7 @@ val BreakEmeraldSoftLight = Color(0xFFD8F7EB)
 
 val AlertCoral = Color(0xFFF97316)
 val AlertRed = Color(0xFFEF4444)
+val IdleAmber = Color(0xFFF59E0B)
 
 // Dark surfaces
 val MidnightBg = Color(0xFF0B0F1A)

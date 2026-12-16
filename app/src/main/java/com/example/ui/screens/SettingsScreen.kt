@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,12 +12,17 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +32,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,17 +45,22 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -54,8 +69,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,8 +83,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,12 +101,22 @@ import com.example.R
 import com.example.data.backup.BackupCodec
 import com.example.data.backup.BackupPayload
 import com.example.data.backup.ImportMode
+import com.example.data.local.DailyGoalItemEntity
+import com.example.data.local.PresetEntity
+import com.example.data.local.SessionHistoryEntity
+import com.example.data.model.DailyFocusGoalHelper
 import com.example.data.model.SoundSourceType
+import com.example.data.model.TypicalActivityProfile
 import com.example.data.repository.AppSettings
 import com.example.service.FloatingTimerOverlayCard
 import com.example.service.TimerPhase
 import com.example.service.TimerRunStatus
 import com.example.service.TimerState
+import com.example.ui.components.ActivityScheduleTimeDialog
+import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.formatGoalDuration
+import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.BreakEmerald
 import com.example.ui.theme.MonoFontFamily
@@ -96,28 +129,121 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+internal enum class SettingsSectionKey(val testTag: String, val labelRes: Int) {
+    GOAL("settings_jump_goal", R.string.settings_jump_goal),
+    OVERLAY("settings_jump_overlay", R.string.settings_jump_overlay),
+    TRANSITIONS("settings_jump_transitions", R.string.settings_jump_transitions),
+    SOUND("settings_jump_sound", R.string.settings_jump_sound),
+    ACTIVITIES("settings_jump_activities", R.string.settings_jump_activities),
+    BACKUP("settings_jump_backup", R.string.settings_jump_backup),
+    PERMISSIONS("settings_jump_permissions", R.string.settings_jump_permissions),
+}
+
+internal fun resolveActiveSettingsSection(
+    scrollValue: Int,
+    maxScrollValue: Int,
+    sectionOffsets: Map<SettingsSectionKey, Int>,
+    thresholdPx: Int,
+): SettingsSectionKey {
+    val entries = SettingsSectionKey.entries
+    if (maxScrollValue > 0 && scrollValue >= maxScrollValue - 4) {
+        return entries.lastOrNull { it in sectionOffsets } ?: entries.last()
+    }
+    val cutoff = scrollValue + thresholdPx
+    var active = entries.first()
+    for (section in entries) {
+        val offset = sectionOffsets[section] ?: continue
+        if (offset <= cutoff) {
+            active = section
+        }
+    }
+    return active
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     isSoundPlaying: Boolean,
+    titleColorMap: Map<String, Long> = emptyMap(),
+    typicalActivityProfiles: List<TypicalActivityProfile> = emptyList(),
+    dailyGoalItems: List<DailyGoalItemEntity> = emptyList(),
+    presets: List<PresetEntity> = emptyList(),
+    history: List<SessionHistoryEntity> = emptyList(),
     onOverlayAlphaChange: (Float) -> Unit,
     onOverlayScaleChange: (Float) -> Unit,
     onAutoShowOverlayChange: (Boolean) -> Unit,
+    onOverlayAutoHide5SecChange: (Boolean) -> Unit = {},
     onAutoStartBreakChange: (Boolean) -> Unit,
     onAutoStartWorkChange: (Boolean) -> Unit,
     onSoundSourceChange: (SoundSourceType) -> Unit,
     onCustomSoundSelected: (String?, String?) -> Unit,
     onToggleTestSound: () -> Unit,
+    onTrackTypicalActivitiesChange: (Boolean) -> Unit = {},
+    onActivitySnoozeMinutesChange: (Int) -> Unit = {},
+    onSaveActivitySchedule: (TypicalActivityProfile, Int, Int) -> Unit = { _, _, _ -> },
+    onClearActivitySchedule: (String) -> Unit = {},
+    onDailyFocusGoalMinutesChange: (Int) -> Unit = {},
+    onSaveDailyGoalPlan: (List<DailyGoalItemEntity>) -> Unit = {},
     onExportBackup: suspend () -> String,
     onImportBackup: suspend (BackupPayload, ImportMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val navRowState = rememberLazyListState()
+    val sectionOffsets = remember { mutableStateMapOf<SettingsSectionKey, Int>() }
+    var activeJumpSection by remember { mutableStateOf(SettingsSectionKey.GOAL) }
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var showDailyGoalDialog by remember { mutableStateOf(false) }
+    var schedulingProfile by remember { mutableStateOf<TypicalActivityProfile?>(null) }
+
+    val scrollThresholdPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+    val scrollMarginPx = remember(density) { with(density) { 12.dp.roundToPx() } }
+    val observedSection by remember(scrollThresholdPx) {
+        derivedStateOf {
+            resolveActiveSettingsSection(
+                scrollValue = scrollState.value,
+                maxScrollValue = scrollState.maxValue,
+                sectionOffsets = sectionOffsets,
+                thresholdPx = scrollThresholdPx,
+            )
+        }
+    }
+
+    LaunchedEffect(observedSection, isProgrammaticScroll) {
+        if (!isProgrammaticScroll) {
+            activeJumpSection = observedSection
+        }
+    }
+
+    LaunchedEffect(activeJumpSection) {
+        val targetIndex = SettingsSectionKey.entries.indexOf(activeJumpSection)
+        if (targetIndex >= 0) {
+            val isFullyVisible = navRowState.layoutInfo.visibleItemsInfo.any { info ->
+                info.index == targetIndex &&
+                    info.offset >= navRowState.layoutInfo.viewportStartOffset &&
+                    (info.offset + info.size) <= navRowState.layoutInfo.viewportEndOffset
+            }
+            if (!isFullyVisible) {
+                navRowState.animateScrollToItem(targetIndex)
+            }
+        }
+    }
+    val productiveCandidates = remember(presets, history, titleColorMap) {
+        DailyFocusGoalHelper.buildProductiveGoalCandidates(
+            presets = presets,
+            history = history,
+            titleColorMap = titleColorMap,
+        )
+    }
 
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasNotificationPerm by remember { mutableStateOf(checkNotificationPermission(context)) }
     var isIgnoringBattery by remember { mutableStateOf(checkBatteryIgnored(context)) }
+    var hasExactAlarmPerm by remember { mutableStateOf(checkExactAlarmPermission(context)) }
 
     var pendingImportPayload by remember { mutableStateOf<BackupPayload?>(null) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -127,6 +253,7 @@ fun SettingsScreen(
         hasOverlayPerm = Settings.canDrawOverlays(context)
         hasNotificationPerm = checkNotificationPermission(context)
         isIgnoringBattery = checkBatteryIgnored(context)
+        hasExactAlarmPerm = checkExactAlarmPermission(context)
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -197,21 +324,171 @@ fun SettingsScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .widthIn(max = 700.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .align(Alignment.TopCenter),
         ) {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.headlineMedium,
+            val isScrolled by remember { derivedStateOf { scrollState.value > 0 } }
+            val barColor by animateColorAsState(
+                targetValue = if (isScrolled) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
+                animationSpec = tween(180),
+                label = "settingsNavBarBg",
             )
 
+            Surface(
+                color = barColor,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        state = navRowState,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_quick_nav_bar"),
+                    ) {
+                        items(SettingsSectionKey.entries, key = { it.name }) { section ->
+                            FilterChip(
+                                selected = activeJumpSection == section,
+                                onClick = {
+                                    activeJumpSection = section
+                                    val offset = sectionOffsets[section]
+                                    if (offset != null || section == SettingsSectionKey.entries.first()) {
+                                        scope.launch {
+                                            isProgrammaticScroll = true
+                                            try {
+                                                val targetY = if (section == SettingsSectionKey.entries.first()) {
+                                                    0
+                                                } else {
+                                                    ((offset ?: 0) - scrollMarginPx).coerceAtLeast(0)
+                                                }
+                                                scrollState.animateScrollTo(targetY)
+                                            } finally {
+                                                isProgrammaticScroll = false
+                                            }
+                                        }
+                                    }
+                                },
+                                label = { Text(stringResource(section.labelRes)) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag(section.testTag),
+                            )
+                        }
+                    }
+                    if (isScrolled) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        )
+                    }
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+
+            // 0. Daily Focus Goal
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_daily_goal),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.GOAL] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
+                val effectiveGoalMinutes = if (dailyGoalItems.isNotEmpty()) {
+                    dailyGoalItems.sumOf { it.targetMinutes.coerceAtLeast(1) }
+                } else {
+                    settings.dailyFocusGoalMinutes
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (dailyGoalItems.isNotEmpty()) {
+                            stringResource(
+                                R.string.settings_daily_goal_plan_summary,
+                                dailyGoalItems.size,
+                                formatGoalDuration(effectiveGoalMinutes * 60, showSeconds = false),
+                            )
+                        } else {
+                            stringResource(R.string.settings_daily_goal_desc)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = WorkIndigo.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = formatGoalDuration(effectiveGoalMinutes * 60, showSeconds = false),
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = WorkIndigo,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                if (dailyGoalItems.isEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        DailyFocusGoalHelper.PRESET_MINUTES.forEach { presetMin ->
+                            FilterChip(
+                                selected = settings.dailyFocusGoalMinutes == presetMin,
+                                onClick = { onDailyFocusGoalMinutesChange(presetMin) },
+                                label = {
+                                    Text(formatGoalDuration(presetMin * 60, showSeconds = false))
+                                },
+                                modifier = Modifier.testTag("settings_goal_chip_$presetMin"),
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showDailyGoalDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("settings_custom_goal_button"),
+                ) {
+                    Text(
+                        stringResource(
+                            if (dailyGoalItems.isNotEmpty()) R.string.settings_daily_goal_edit_plan_btn
+                            else R.string.settings_daily_goal_edit_plan_btn,
+                        )
+                    )
+                }
+            }
+
             // 1. Floating Window: Opacity + Size + Preview
-            SettingsSectionCard(title = stringResource(R.string.settings_section_overlay)) {
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_overlay),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.OVERLAY] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,16 +575,23 @@ fun SettingsScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(vertical = 12.dp),
                 ) {
+                    val previewAccentColor = resolveSessionDisplayColor(
+                        title = settings.workTitle,
+                        isWork = true,
+                        titleColorMap = titleColorMap,
+                    )
                     Box(modifier = Modifier.alpha(settings.overlayAlpha)) {
                         FloatingTimerOverlayCard(
                             state = TimerState(
                                 phase = TimerPhase.WORK,
                                 status = TimerRunStatus.RUNNING,
                                 workTitle = settings.workTitle,
-                                remainingSec = 24 * 60 + 59,
-                                totalPhaseSec = 25 * 60,
+                                remainingSec = (settings.workDurationMinutes * 60 - 1).coerceAtLeast(60),
+                                totalPhaseSec = settings.workDurationMinutes * 60,
                             ),
                             scale = settings.overlayScale,
+                            autoHide5Sec = settings.overlayAutoHide5Sec,
+                            sessionAccentColor = previewAccentColor,
                         )
                     }
                 }
@@ -321,10 +605,23 @@ fun SettingsScreen(
                     onCheckedChange = onAutoShowOverlayChange,
                     testTag = "auto_show_overlay_switch",
                 )
+
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_overlay_auto_hide_5sec),
+                    subtitle = stringResource(R.string.settings_overlay_auto_hide_5sec_desc),
+                    checked = settings.overlayAutoHide5Sec,
+                    onCheckedChange = onOverlayAutoHide5SecChange,
+                    testTag = "auto_hide_5sec_switch",
+                )
             }
 
             // 2. Auto Transitions
-            SettingsSectionCard(title = stringResource(R.string.settings_section_transitions)) {
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_transitions),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.TRANSITIONS] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.settings_auto_break),
                     subtitle = stringResource(R.string.settings_auto_break_desc),
@@ -342,7 +639,12 @@ fun SettingsScreen(
             }
 
             // 3. Crescendo Sound Alert
-            SettingsSectionCard(title = stringResource(R.string.settings_section_sound)) {
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_sound),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.SOUND] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
                 Text(
                     text = stringResource(R.string.settings_sound_desc),
                     style = MaterialTheme.typography.bodyMedium,
@@ -371,14 +673,20 @@ fun SettingsScreen(
                     },
                 )
 
+                val selectedFileText = settings.customSoundName?.let {
+                    stringResource(R.string.settings_selected_file, it)
+                } ?: stringResource(R.string.settings_no_file)
                 Text(
-                    text = settings.customSoundName?.let {
-                        stringResource(R.string.settings_selected_file, it)
-                    } ?: stringResource(R.string.settings_no_file),
+                    text = selectedFileText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.longPressTextPreview(
+                        title = stringResource(R.string.sound_source_custom),
+                        body = selectedFileText,
+                        accentColor = WorkIndigo,
+                    ),
                 )
 
                 Row(
@@ -427,8 +735,148 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Backup & Restore (JSON Export / Import)
-            SettingsSectionCard(title = stringResource(R.string.settings_section_backup)) {
+            // 4. Typical Activities Tracking & Reminders
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_activities),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.ACTIVITIES] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_track_activities),
+                    subtitle = stringResource(R.string.settings_track_activities_desc),
+                    checked = settings.trackTypicalActivities,
+                    onCheckedChange = onTrackTypicalActivitiesChange,
+                    testTag = "track_typical_activities_switch",
+                )
+
+                Text(
+                    text = stringResource(R.string.settings_activity_snooze_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(15, 30, 45, 60).forEach { mins ->
+                        FilterChip(
+                            selected = settings.activitySnoozeMinutes == mins,
+                            onClick = { onActivitySnoozeMinutesChange(mins) },
+                            label = { Text(stringResource(R.string.minutes_short, mins)) },
+                            modifier = Modifier.testTag("settings_snooze_chip_$mins"),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = stringResource(R.string.settings_activity_list_header),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                if (typicalActivityProfiles.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_activity_no_detected),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        typicalActivityProfiles.forEach { profile ->
+                            val accent = profile.colorArgb?.let { Color(it) } ?: WorkIndigo
+                            val timeStr = profile.formattedPreferredTime()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(accent),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        val subtitle = when {
+                                            timeStr != null && profile.isUserConfiguredTime ->
+                                                stringResource(R.string.settings_activity_time_set, timeStr)
+                                            timeStr != null ->
+                                                stringResource(R.string.settings_activity_time_auto, timeStr)
+                                            else ->
+                                                stringResource(R.string.settings_activity_time_unset, profile.sessionCount)
+                                        }
+                                        Column(
+                                            modifier = Modifier.longPressTextPreview(
+                                                title = profile.displayTitle,
+                                                body = "$subtitle • ${profile.typicalWorkMinutes} min",
+                                                accentColor = accent,
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = profile.displayTitle,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { schedulingProfile = profile },
+                                            modifier = Modifier.testTag("settings_schedule_activity_${profile.normalizedTitle}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = stringResource(R.string.activity_action_set_time),
+                                                tint = accent,
+                                            )
+                                        }
+                                        if (profile.isUserConfiguredTime) {
+                                            IconButton(
+                                                onClick = { onClearActivitySchedule(profile.normalizedTitle) },
+                                                modifier = Modifier.testTag("settings_clear_activity_${profile.normalizedTitle}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = stringResource(R.string.activity_clear_schedule),
+                                                    tint = AlertCoral,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Backup & Restore (JSON Export / Import)
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_backup),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.BACKUP] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
                 Text(
                     text = stringResource(R.string.settings_backup_desc),
                     style = MaterialTheme.typography.bodyMedium,
@@ -493,8 +941,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Permissions & Battery Optimization
-            SettingsSectionCard(title = stringResource(R.string.settings_section_permissions)) {
+            // 6. Permissions & Battery Optimization
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_permissions),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    sectionOffsets[SettingsSectionKey.PERMISSIONS] = coords.positionInParent().y.roundToInt()
+                },
+            ) {
                 PermissionRow(
                     icon = Icons.Rounded.PictureInPictureAlt,
                     title = stringResource(R.string.perm_overlay_title),
@@ -523,9 +976,18 @@ fun SettingsScreen(
                     onClick = { openBatteryOptimizationSettings(context) },
                     testTag = "perm_battery_button",
                 )
+                PermissionRow(
+                    icon = Icons.Rounded.Schedule,
+                    title = stringResource(R.string.perm_exact_alarm_title),
+                    subtitle = stringResource(R.string.perm_exact_alarm_desc),
+                    granted = hasExactAlarmPerm,
+                    onClick = { openExactAlarmSettings(context) },
+                    testTag = "perm_exact_alarm_button",
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+            }
         }
     }
 
@@ -604,11 +1066,38 @@ fun SettingsScreen(
             },
         )
     }
+    schedulingProfile?.let { profile ->
+        ActivityScheduleTimeDialog(
+            profile = profile,
+            defaultSnoozeMinutes = settings.activitySnoozeMinutes,
+            onDismiss = { schedulingProfile = null },
+            onSaveTime = { hour, minute ->
+                onSaveActivitySchedule(profile, hour, minute)
+            },
+            onSnooze = null,
+            onClearSchedule = {
+                onClearActivitySchedule(profile.normalizedTitle)
+            },
+        )
+    }
+    if (showDailyGoalDialog) {
+        DailyFocusGoalConfigDialog(
+            currentTargetMinutes = settings.dailyFocusGoalMinutes,
+            currentTotalSeconds = null,
+            currentGoalItems = dailyGoalItems,
+            productiveCandidates = productiveCandidates,
+            titleColorMap = titleColorMap,
+            onDismiss = { showDailyGoalDialog = false },
+            onSaveMinutes = onDailyFocusGoalMinutesChange,
+            onSavePlan = onSaveDailyGoalPlan,
+        )
+    }
 }
 
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Card(
@@ -617,7 +1106,7 @@ private fun SettingsSectionCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -794,6 +1283,27 @@ private fun checkNotificationPermission(context: Context): Boolean {
 private fun checkBatteryIgnored(context: Context): Boolean {
     val powerManager = context.getSystemService(PowerManager::class.java)
     return powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+}
+
+private fun checkExactAlarmPermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        alarmManager?.canScheduleExactAlarms() == true
+    } else {
+        true
+    }
+}
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val intent = Intent(
+            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            Uri.parse("package:${context.packageName}"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
 }
 
 private fun resolveDisplayName(context: Context, uri: Uri): String {

@@ -49,7 +49,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,12 +63,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -83,6 +88,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -101,11 +107,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.local.DailyGoalItemEntity
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
+import com.example.data.model.DailyFocusGoalHelper
+import com.example.data.model.SessionPurpose
+import com.example.data.model.SessionTimingMode
 import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityProfile
+import com.example.data.model.TypicalActivitySuggestion
+import com.example.data.model.TypicalActivitySuggestionKind
 import com.example.data.repository.AppSettings
 import com.example.service.TimerForegroundService
 import com.example.service.TimerPhase
@@ -113,8 +126,18 @@ import com.example.service.TimerRunStatus
 import com.example.service.TimerState
 import com.example.ui.QuickPresetItem
 import com.example.ui.QuickPresetSource
+import com.example.ui.components.ActivityScheduleTimeDialog
+import com.example.ui.components.ClearFieldTrailingIcon
+import com.example.ui.components.DailyFocusGoalCard
+import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.FullTextPreviewHost
+import com.example.ui.components.SessionPurposeBadge
+import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.formatGoalDuration
+import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.rememberFullTextPreviewTrigger
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.BreakEmerald
@@ -134,6 +157,8 @@ fun MainTimerScreen(
     tagHistory: List<TagHistoryEntity>,
     titleColors: List<TitleColorEntity>,
     titleColorMap: Map<String, Long>,
+    dailyGoalItems: List<DailyGoalItemEntity> = emptyList(),
+    activeTypicalSuggestion: TypicalActivitySuggestion? = null,
     hasOverlayPermission: Boolean,
     hasNotificationPermission: Boolean,
     onTogglePlayPause: () -> Unit,
@@ -142,19 +167,48 @@ fun MainTimerScreen(
     onSkipPhase: () -> Unit,
     onAdjustMinutes: (Int) -> Unit,
     onSwitchPhase: (TimerPhase) -> Unit,
+    onSetTimingMode: (SessionTimingMode) -> Unit = {},
+    onSetStopwatchAlertMinutes: (Int) -> Unit = {},
     onToggleOverlay: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onStopSound: () -> Unit,
-    onSaveSessionSetup: (Int, Int, String, String, String, List<String>, Long?) -> Unit,
+    onSaveSessionSetup: (Int, Int, Boolean, String, String, String, List<String>, SessionPurpose, Long?) -> Unit,
     onRenameTagEverywhere: (String, String) -> Unit,
     onApplyQuickPreset: (QuickPresetItem, Boolean) -> Unit,
     onToggleQuickPresetPinned: (QuickPresetItem) -> Unit,
+    onStartTypicalSuggestion: (TypicalActivityProfile) -> Unit = {},
+    onSaveActivitySchedule: (TypicalActivityProfile, Int, Int) -> Unit = { _, _, _ -> },
+    onSnoozeTypicalActivity: (TypicalActivityProfile, Int) -> Unit = { _, _ -> },
+    onDismissTypicalActivityToday: (TypicalActivityProfile) -> Unit = {},
+    onClearActivitySchedule: (String) -> Unit = {},
+    onDailyFocusGoalMinutesChange: (Int) -> Unit = {},
+    onSaveDailyGoalPlan: (List<DailyGoalItemEntity>) -> Unit = {},
+    onLoadGoalTask: (String, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var showSessionEditor by remember { mutableStateOf(false) }
+    var showDailyGoalDialog by remember { mutableStateOf(false) }
+    var showStopwatchTargetDialog by remember { mutableStateOf(false) }
+    var schedulingProfile by remember { mutableStateOf<TypicalActivityProfile?>(null) }
 
-    val isWork = timerState.phase == TimerPhase.WORK
+    val dailyGoalProgress = remember(history, timerState, settings.dailyFocusGoalMinutes, dailyGoalItems) {
+        DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = timerState,
+            targetMinutes = settings.dailyFocusGoalMinutes,
+            goalItems = dailyGoalItems,
+        )
+    }
+    val productiveCandidates = remember(presets, history, titleColorMap) {
+        DailyFocusGoalHelper.buildProductiveGoalCandidates(
+            presets = presets,
+            history = history,
+            titleColorMap = titleColorMap,
+        )
+    }
+
+    val isWork = timerState.isStopwatch || timerState.phase == TimerPhase.WORK
     val phaseAccentColor by animateColorAsState(
         targetValue = if (isWork) WorkIndigo else BreakEmerald,
         animationSpec = tween(250),
@@ -356,17 +410,72 @@ fun MainTimerScreen(
                 }
             }
 
-            // Enlarged Cached Hero Dial: Session Context Card at top, Work/Break tabs below it, then Countdown
+            // Typical Activity Suggestion Banner
+            AnimatedVisibility(visible = activeTypicalSuggestion != null && !timerState.isSoundPlaying) {
+                activeTypicalSuggestion?.let { suggestion ->
+                    TypicalActivityBannerCard(
+                        suggestion = suggestion,
+                        defaultSnoozeMinutes = settings.activitySnoozeMinutes,
+                        onStart = { onStartTypicalSuggestion(suggestion.profile) },
+                        onConfigureTime = { schedulingProfile = suggestion.profile },
+                        onSnooze = { onSnoozeTypicalActivity(suggestion.profile, settings.activitySnoozeMinutes) },
+                        onDismissToday = { onDismissTypicalActivityToday(suggestion.profile) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+            }
+
+            // Compact Daily Focus Goal Tracker Card
+            DailyFocusGoalCard(
+                progress = dailyGoalProgress,
+                titleColorMap = titleColorMap,
+                onConfigureClick = { showDailyGoalDialog = true },
+                onTaskClick = { task -> onLoadGoalTask(task.displayTitle, task.targetMinutes) },
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+
+            // Timer / Stopwatch Mode Switcher
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                modifier = Modifier.padding(bottom = 10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(3.dp),
+                ) {
+                    PhaseTab(
+                        label = stringResource(R.string.mode_timer),
+                        selected = !timerState.isStopwatch,
+                        accent = accentColor,
+                        onClick = { onSetTimingMode(SessionTimingMode.TIMER) },
+                        modifier = Modifier.testTag("mode_timer_chip"),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    PhaseTab(
+                        label = stringResource(R.string.mode_stopwatch),
+                        selected = timerState.isStopwatch,
+                        accent = accentColor,
+                        onClick = { onSetTimingMode(SessionTimingMode.STOPWATCH) },
+                        modifier = Modifier.testTag("mode_stopwatch_chip"),
+                    )
+                }
+            }
+
+            // Enlarged Cached Hero Dial: Session Context Card at top, Work/Break or Stopwatch target below, then digits
             TimerDialWithPhaseTabs(
                 timerState = timerState,
                 workMinutes = settings.workDurationMinutes,
                 breakMinutes = settings.breakDurationMinutes,
+                breakEnabled = settings.breakEnabled,
                 description = settings.sessionDescription,
                 tags = settings.sessionTags,
                 accentColor = accentColor,
                 sessionPillColor = sessionPillColor,
                 onSwitchPhase = onSwitchPhase,
                 onEditSessionClick = { showSessionEditor = true },
+                onEditStopwatchTargetClick = { showStopwatchTargetDialog = true },
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -451,6 +560,7 @@ fun MainTimerScreen(
 
                 FilledTonalIconButton(
                     onClick = onSkipPhase,
+                    enabled = !timerState.isStopwatch,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
@@ -469,6 +579,8 @@ fun MainTimerScreen(
 
             QuickTimeAdjustRow(
                 timerStatus = timerState.status,
+                isStopwatch = timerState.isStopwatch,
+                stopwatchAlertMinutes = timerState.stopwatchAlertMinutes,
                 accentColor = accentColor,
                 onAdjustMinutes = onAdjustMinutes,
             )
@@ -525,10 +637,12 @@ fun MainTimerScreen(
         UnifiedSessionEditorDialog(
             initialWorkMinutes = settings.workDurationMinutes,
             initialBreakMinutes = settings.breakDurationMinutes,
+            initialBreakEnabled = settings.breakEnabled,
             initialWorkTitle = settings.workTitle,
             initialBreakTitle = settings.breakTitle,
             initialDescription = settings.sessionDescription,
             initialTags = settings.sessionTags,
+            initialWorkPurpose = settings.workPurpose,
             presets = presets,
             history = history,
             tagHistory = tagHistory,
@@ -536,11 +650,209 @@ fun MainTimerScreen(
             titleColorMap = titleColorMap,
             onRenameTagEverywhere = onRenameTagEverywhere,
             onDismiss = { showSessionEditor = false },
-            onSave = { wMin, bMin, wTitle, bTitle, desc, tags, colorArgb ->
-                onSaveSessionSetup(wMin, bMin, wTitle, bTitle, desc, tags, colorArgb)
+            onSave = { wMin, bMin, bEnabled, wTitle, bTitle, desc, tags, purpose, colorArgb ->
+                onSaveSessionSetup(wMin, bMin, bEnabled, wTitle, bTitle, desc, tags, purpose, colorArgb)
                 showSessionEditor = false
             },
         )
+    }
+
+    schedulingProfile?.let { profile ->
+        ActivityScheduleTimeDialog(
+            profile = profile,
+            defaultSnoozeMinutes = settings.activitySnoozeMinutes,
+            onDismiss = { schedulingProfile = null },
+            onSaveTime = { hour, minute ->
+                onSaveActivitySchedule(profile, hour, minute)
+            },
+            onSnooze = { snoozeMin ->
+                onSnoozeTypicalActivity(profile, snoozeMin)
+            },
+            onClearSchedule = {
+                onClearActivitySchedule(profile.normalizedTitle)
+            },
+        )
+    }
+
+    if (showDailyGoalDialog) {
+        DailyFocusGoalConfigDialog(
+            currentTargetMinutes = settings.dailyFocusGoalMinutes,
+            currentTotalSeconds = dailyGoalProgress.totalFocusSeconds,
+            currentGoalItems = dailyGoalItems,
+            productiveCandidates = productiveCandidates,
+            titleColorMap = titleColorMap,
+            onDismiss = { showDailyGoalDialog = false },
+            onSaveMinutes = { minutes ->
+                onDailyFocusGoalMinutesChange(minutes)
+            },
+            onSavePlan = { planItems ->
+                onSaveDailyGoalPlan(planItems)
+            },
+        )
+    }
+
+    if (showStopwatchTargetDialog) {
+        StopwatchTargetAlertDialog(
+            currentMinutes = timerState.stopwatchAlertMinutes,
+            onDismiss = { showStopwatchTargetDialog = false },
+            onSave = { minutes ->
+                onSetStopwatchAlertMinutes(minutes)
+                showStopwatchTargetDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun TypicalActivityBannerCard(
+    suggestion: TypicalActivitySuggestion,
+    defaultSnoozeMinutes: Int,
+    onStart: () -> Unit,
+    onConfigureTime: () -> Unit,
+    onSnooze: () -> Unit,
+    onDismissToday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val profile = suggestion.profile
+    val accent = profile.colorArgb?.let { Color(it) } ?: WorkIndigo
+    val timeText = profile.formattedPreferredTime()
+    val subtitle = when (suggestion.kind) {
+        TypicalActivitySuggestionKind.TIME_WINDOW_DUE -> {
+            if (timeText != null) {
+                stringResource(R.string.activity_banner_due_time, profile.typicalWorkMinutes, timeText)
+            } else {
+                stringResource(R.string.activity_banner_flexible_desc, profile.typicalWorkMinutes)
+            }
+        }
+        TypicalActivitySuggestionKind.FLEXIBLE_SUGGESTION -> {
+            stringResource(R.string.activity_banner_flexible_desc, profile.typicalWorkMinutes)
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.48f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("typical_activity_banner"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(
+                        modifier = Modifier.longPressTextPreview(
+                            title = profile.displayTitle,
+                            body = subtitle,
+                            accentColor = accent,
+                        ),
+                    ) {
+                        Text(
+                            text = if (suggestion.kind == TypicalActivitySuggestionKind.TIME_WINDOW_DUE) {
+                                stringResource(R.string.activity_banner_due_title, profile.displayTitle)
+                            } else {
+                                stringResource(R.string.activity_banner_flexible_title, profile.displayTitle)
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismissToday,
+                    modifier = Modifier.testTag("typical_activity_dismiss_today"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.activity_action_dismiss_today),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Button(
+                    onClick = onStart,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("typical_activity_start_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.activity_action_start), maxLines = 1)
+                }
+
+                FilledTonalButton(
+                    onClick = onConfigureTime,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("typical_activity_schedule_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = timeText ?: stringResource(R.string.activity_action_set_time),
+                        maxLines = 1,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onSnooze,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("typical_activity_snooze_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Snooze,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.activity_action_snooze_short, defaultSnoozeMinutes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -556,13 +868,33 @@ private fun DialSessionContextBlock(
 ) {
     val visibleTags = tags.take(3)
     val overflowCount = (tags.size - visibleTags.size).coerceAtLeast(0)
+    val noDescLabel = stringResource(R.string.session_context_no_desc)
+    val tagsSummary = if (tags.isNotEmpty()) {
+        stringResource(R.string.session_tags_label, tags.joinToString(", ") { "#$it" })
+    } else {
+        ""
+    }
+    val fullContextBody = remember(activeTitle, description, tagsSummary, noDescLabel) {
+        buildString {
+            append(description.trim().ifEmpty { noDescLabel })
+            if (tagsSummary.isNotEmpty()) {
+                append("\n\n")
+                append(tagsSummary)
+            }
+        }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .widthIn(max = maxContentWidth)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onEditClick)
+            .longPressTextPreview(
+                title = activeTitle,
+                body = fullContextBody,
+                accentColor = accentColor,
+                onClick = onEditClick,
+            )
             .minimumInteractiveComponentSize()
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .testTag("session_context_card"),
@@ -663,14 +995,16 @@ private fun TimerDialWithPhaseTabs(
     timerState: TimerState,
     workMinutes: Int,
     breakMinutes: Int,
+    breakEnabled: Boolean,
     description: String,
     tags: List<String>,
     accentColor: Color,
     sessionPillColor: Color,
     onSwitchPhase: (TimerPhase) -> Unit,
     onEditSessionClick: () -> Unit,
+    onEditStopwatchTargetClick: () -> Unit = {},
 ) {
-    val isWork = timerState.phase == TimerPhase.WORK
+    val isWork = timerState.isStopwatch || timerState.phase == TimerPhase.WORK
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val dialSurface = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
     val progress = timerState.progress
@@ -785,42 +1119,111 @@ private fun TimerDialWithPhaseTabs(
 
                 Spacer(modifier = Modifier.height(if (hasMetaLines) 6.dp else 8.dp))
 
-                // 2. Compact Work / Break Switcher directly above the countdown digits
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(2.dp),
+                // 2. Work / Break Switcher OR Stopwatch Target Alert Pill
+                if (timerState.isStopwatch) {
+                    val hasTarget = timerState.stopwatchAlertMinutes > 0
+                    val targetColor = when {
+                        timerState.stopwatchAlertFired -> AlertCoral
+                        hasTarget -> accentColor
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val targetText = when {
+                        timerState.stopwatchAlertFired && hasTarget -> stringResource(
+                            R.string.stopwatch_target_reached_badge,
+                            formatGoalDuration(timerState.stopwatchAlertMinutes * 60, showSeconds = false),
+                        )
+                        hasTarget -> stringResource(
+                            R.string.stopwatch_target_chip,
+                            formatGoalDuration(timerState.stopwatchAlertMinutes * 60, showSeconds = false),
+                        )
+                        else -> stringResource(R.string.stopwatch_no_target)
+                    }
+                    Surface(
+                        onClick = onEditStopwatchTargetClick,
+                        shape = RoundedCornerShape(50),
+                        color = targetColor.copy(alpha = if (hasTarget) 0.14f else 0.08f),
+                        border = BorderStroke(0.8.dp, targetColor.copy(alpha = 0.42f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("stopwatch_target_button"),
                     ) {
-                        PhaseTab(
-                            label = "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_compact, workMinutes)}",
-                            selected = isWork,
-                            accent = WorkIndigo,
-                            onClick = { onSwitchPhase(TimerPhase.WORK) },
-                            modifier = Modifier.testTag("phase_work_tab"),
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        PhaseTab(
-                            label = "${stringResource(R.string.phase_break)} ${stringResource(R.string.minutes_compact, breakMinutes)}",
-                            selected = !isWork,
-                            accent = BreakEmerald,
-                            onClick = { onSwitchPhase(TimerPhase.BREAK) },
-                            modifier = Modifier.testTag("phase_break_tab"),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = targetColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = targetText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = targetColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.stopwatch_target_dialog_title),
+                                tint = targetColor.copy(alpha = 0.78f),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(2.dp),
+                        ) {
+                            PhaseTab(
+                                label = if (breakEnabled) {
+                                    "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_compact, workMinutes)}"
+                                } else {
+                                    "${stringResource(R.string.phase_work)} ${stringResource(R.string.minutes_compact, workMinutes)} • ${stringResource(R.string.no_break_short)}"
+                                },
+                                selected = isWork,
+                                accent = WorkIndigo,
+                                onClick = { onSwitchPhase(TimerPhase.WORK) },
+                                modifier = Modifier.testTag("phase_work_tab"),
+                            )
+                            if (breakEnabled) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                PhaseTab(
+                                    label = "${stringResource(R.string.phase_break)} ${stringResource(R.string.minutes_compact, breakMinutes)}",
+                                    selected = !isWork,
+                                    accent = BreakEmerald,
+                                    onClick = { onSwitchPhase(TimerPhase.BREAK) },
+                                    modifier = Modifier.testTag("phase_break_tab"),
+                                )
+                            }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(if (hasMetaLines) 6.dp else 8.dp))
 
-                // 3. Countdown Digits
+                // 3. Countdown / Elapsed Digits
+                val formattedTime = TimerForegroundService.formatTime(timerState.displaySeconds)
                 Text(
-                    text = TimerForegroundService.formatTime(timerState.remainingSec),
+                    text = formattedTime,
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (description.isNotBlank() && tags.isNotEmpty()) 40.sp else 43.sp,
+                    fontSize = when {
+                        formattedTime.length >= 7 -> 34.sp
+                        description.isNotBlank() && tags.isNotEmpty() -> 40.sp
+                        else -> 43.sp
+                    },
                     letterSpacing = (-1.2).sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.testTag("timer_countdown_text"),
@@ -832,30 +1235,57 @@ private fun TimerDialWithPhaseTabs(
                 Text(
                     text = when (timerState.status) {
                         TimerRunStatus.IDLE -> stringResource(R.string.status_idle)
-                        TimerRunStatus.RUNNING -> if (isWork) stringResource(R.string.status_running) else stringResource(R.string.status_running_break)
+                        TimerRunStatus.RUNNING -> when {
+                            timerState.isStopwatch && timerState.stopwatchAlertFired && timerState.stopwatchAlertMinutes > 0 ->
+                                stringResource(
+                                    R.string.stopwatch_target_reached_badge,
+                                    formatGoalDuration(timerState.stopwatchAlertMinutes * 60, showSeconds = false),
+                                )
+                            timerState.isStopwatch -> stringResource(R.string.stopwatch_running_hint)
+                            isWork -> stringResource(R.string.status_running)
+                            else -> stringResource(R.string.status_running_break)
+                        }
                         TimerRunStatus.PAUSED -> stringResource(R.string.status_paused)
                         TimerRunStatus.AWAITING_NEXT -> stringResource(R.string.overlay_tap_next)
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = accentColor,
+                    color = if (timerState.isStopwatch && timerState.stopwatchAlertFired) AlertCoral else accentColor,
                     fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TagChipBadge(
     text: String,
     accent: Color,
+    onClick: (() -> Unit)? = null,
+    enableLongPressPreview: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val triggerPreview = rememberFullTextPreviewTrigger()
+    val interactionModifier = when {
+        enableLongPressPreview || onClick != null -> Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = if (enableLongPressPreview) {
+                    { triggerPreview("# $text", text, accent) }
+                } else {
+                    null
+                },
+            )
+        else -> Modifier
+    }
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
-        modifier = modifier,
+        modifier = modifier.then(interactionModifier),
     ) {
         Text(
             text = "# $text",
@@ -866,7 +1296,7 @@ fun TagChipBadge(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MultiWordTagEditor(
     tags: MutableList<String>,
@@ -908,6 +1338,13 @@ fun MultiWordTagEditor(
                 onValueChange = { tagInput = it },
                 label = { Text(stringResource(R.string.session_tag_input_label)) },
                 singleLine = true,
+                trailingIcon = {
+                    ClearFieldTrailingIcon(
+                        text = tagInput,
+                        onClear = { tagInput = "" },
+                        testTag = "tag_input_field_clear",
+                    )
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { addTag(tagInput) }),
                 modifier = Modifier
@@ -935,11 +1372,27 @@ fun MultiWordTagEditor(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     filteredSuggestions.forEach { suggestion ->
-                        SuggestionChip(
-                            onClick = { addTag(suggestion) },
-                            label = { Text("+ $suggestion", style = MaterialTheme.typography.labelMedium) },
-                            modifier = Modifier.testTag("tag_suggestion_$suggestion"),
-                        )
+                        val triggerPreview = rememberFullTextPreviewTrigger()
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .combinedClickable(
+                                    onClick = { addTag(suggestion) },
+                                    onLongClick = { triggerPreview("# $suggestion", suggestion, null) },
+                                )
+                                .minimumInteractiveComponentSize()
+                                .testTag("tag_suggestion_$suggestion"),
+                        ) {
+                            Text(
+                                text = "+ $suggestion",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1019,6 +1472,13 @@ fun RenameTagDialog(
                     onValueChange = { editedName = it },
                     label = { Text(stringResource(R.string.rename_tag_label)) },
                     singleLine = true,
+                    trailingIcon = {
+                        ClearFieldTrailingIcon(
+                            text = editedName,
+                            onClear = { editedName = "" },
+                            testTag = "rename_tag_input_clear",
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("rename_tag_input"),
@@ -1046,10 +1506,12 @@ fun RenameTagDialog(
 private fun UnifiedSessionEditorDialog(
     initialWorkMinutes: Int,
     initialBreakMinutes: Int,
+    initialBreakEnabled: Boolean,
     initialWorkTitle: String,
     initialBreakTitle: String,
     initialDescription: String,
     initialTags: List<String>,
+    initialWorkPurpose: SessionPurpose,
     presets: List<PresetEntity>,
     history: List<SessionHistoryEntity>,
     tagHistory: List<TagHistoryEntity>,
@@ -1057,16 +1519,19 @@ private fun UnifiedSessionEditorDialog(
     titleColorMap: Map<String, Long>,
     onRenameTagEverywhere: (String, String) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (Int, Int, String, String, String, List<String>, Long?) -> Unit,
+    onSave: (Int, Int, Boolean, String, String, String, List<String>, SessionPurpose, Long?) -> Unit,
 ) {
     var workMinutes by remember { mutableIntStateOf(initialWorkMinutes) }
     var breakMinutes by remember { mutableIntStateOf(initialBreakMinutes) }
+    var breakEnabled by remember { mutableStateOf(initialBreakEnabled) }
     var workTitle by remember { mutableStateOf(initialWorkTitle) }
     var breakTitle by remember { mutableStateOf(initialBreakTitle) }
     var description by remember { mutableStateOf(initialDescription) }
     val tags = remember { mutableStateListOf<String>().apply { addAll(initialTags) } }
+    var workPurpose by remember { mutableStateOf<SessionPurpose?>(initialWorkPurpose) }
 
     var titleEditedByUser by remember { mutableStateOf(false) }
+    var switchedToNewTitle by remember { mutableStateOf(false) }
     var autofillAppliedKey by remember { mutableStateOf<String?>(null) }
     var manuallyPickedColor by remember { mutableStateOf(false) }
 
@@ -1090,9 +1555,10 @@ private fun UnifiedSessionEditorDialog(
     val suppressAutofill = (!titleEditedByUser && currentKey == initialKey) ||
         autofillAppliedKey == currentKey
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.session_edit_title)) },
+    FullTextPreviewHost {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.session_edit_title)) },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1101,9 +1567,15 @@ private fun UnifiedSessionEditorDialog(
                 TitleFieldWithSuggestionsAndAutofill(
                     title = workTitle,
                     onTitleChange = { updated ->
+                        val oldKey = TitleColorHelper.normalizeTitleKey(workTitle)
+                        val newKey = TitleColorHelper.normalizeTitleKey(updated)
                         workTitle = updated
                         titleEditedByUser = true
                         autofillAppliedKey = null
+                        if (!switchedToNewTitle && newKey != initialKey && newKey != oldKey) {
+                            switchedToNewTitle = true
+                            workPurpose = null
+                        }
                     },
                     label = stringResource(R.string.work_title_label),
                     presets = presets,
@@ -1112,8 +1584,10 @@ private fun UnifiedSessionEditorDialog(
                     suppressAutofillPrompt = suppressAutofill,
                     onApplyAutofill = { match ->
                         workTitle = match.title
+                        workPurpose = match.purpose
                         workMinutes = match.workMinutes
                         match.breakMinutes?.let { breakMinutes = it }
+                        match.breakEnabled?.let { breakEnabled = it }
                         match.breakTitle?.let { breakTitle = it }
                         description = match.description
                         tags.clear()
@@ -1125,6 +1599,11 @@ private fun UnifiedSessionEditorDialog(
                         autofillAppliedKey = TitleColorHelper.normalizeTitleKey(match.title)
                     },
                     fieldTestTag = "session_work_title_input",
+                )
+
+                SessionPurposeSelector(
+                    selectedPurpose = workPurpose,
+                    onSelect = { workPurpose = it },
                 )
 
                 TitleColorPickerSection(
@@ -1148,21 +1627,51 @@ private fun UnifiedSessionEditorDialog(
                     accent = Color(selectedColorArgb),
                     onMinutesChange = { workMinutes = it },
                 )
-                OutlinedTextField(
-                    value = breakTitle,
-                    onValueChange = { breakTitle = it },
-                    label = { Text(stringResource(R.string.break_title_label)) },
-                    singleLine = true,
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
-                )
-                DurationStepperRow(
-                    label = stringResource(R.string.break_duration_label),
-                    minutes = breakMinutes,
-                    min = 1,
-                    max = 90,
-                    accent = BreakEmerald,
-                    onMinutesChange = { breakMinutes = it },
-                )
+                ) {
+                    Text(
+                        text = stringResource(R.string.session_break_enabled_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = breakEnabled,
+                        onCheckedChange = { breakEnabled = it },
+                        modifier = Modifier.testTag("session_break_enabled_switch"),
+                    )
+                }
+
+                AnimatedVisibility(visible = breakEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = breakTitle,
+                            onValueChange = { breakTitle = it },
+                            label = { Text(stringResource(R.string.break_title_label)) },
+                            singleLine = true,
+                            trailingIcon = {
+                                ClearFieldTrailingIcon(
+                                    text = breakTitle,
+                                    onClear = { breakTitle = "" },
+                                    testTag = "session_break_title_clear",
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DurationStepperRow(
+                            label = stringResource(R.string.break_duration_label),
+                            minutes = breakMinutes,
+                            min = 1,
+                            max = 90,
+                            accent = BreakEmerald,
+                            onMinutesChange = { breakMinutes = it },
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -1170,6 +1679,13 @@ private fun UnifiedSessionEditorDialog(
                     placeholder = { Text(stringResource(R.string.session_description_hint)) },
                     minLines = 2,
                     maxLines = 4,
+                    trailingIcon = {
+                        ClearFieldTrailingIcon(
+                            text = description,
+                            onClear = { description = "" },
+                            testTag = "session_description_input_clear",
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("session_description_input"),
@@ -1183,14 +1699,18 @@ private fun UnifiedSessionEditorDialog(
         },
         confirmButton = {
             FilledTonalButton(
+                enabled = workPurpose != null,
                 onClick = {
+                    val chosenPurpose = workPurpose ?: return@FilledTonalButton
                     onSave(
                         workMinutes,
                         breakMinutes,
+                        breakEnabled,
                         workTitle,
                         breakTitle,
                         description,
                         tags.toList(),
+                        chosenPurpose,
                         selectedColorArgb,
                     )
                 },
@@ -1204,12 +1724,15 @@ private fun UnifiedSessionEditorDialog(
                 Text(stringResource(R.string.cancel))
             }
         },
-    )
+        )
+    }
 }
 
 @Composable
 private fun QuickTimeAdjustRow(
     timerStatus: TimerRunStatus,
+    isStopwatch: Boolean = false,
+    stopwatchAlertMinutes: Int = 30,
     accentColor: Color,
     onAdjustMinutes: (Int) -> Unit,
 ) {
@@ -1234,7 +1757,11 @@ private fun QuickTimeAdjustRow(
             modifier = Modifier.padding(6.dp),
         ) {
             options.forEach { (delta, cdRes) ->
-                val enabled = !(timerStatus == TimerRunStatus.AWAITING_NEXT && delta < 0)
+                val enabled = when {
+                    isStopwatch && delta < 0 -> stopwatchAlertMinutes > 0
+                    timerStatus == TimerRunStatus.AWAITING_NEXT && delta < 0 -> false
+                    else -> true
+                }
                 val absMinLabel = stringResource(R.string.minutes_compact, kotlin.math.abs(delta))
                 val text = if (delta > 0) "+$absMinLabel" else "-$absMinLabel"
                 val cd = stringResource(cdRes)
@@ -1321,6 +1848,22 @@ private fun QuickPresetCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val isRecent = item.source == QuickPresetSource.RECENT
     val badgeColor = if (isRecent) BreakEmerald else WorkIndigo
+    val triggerPreview = rememberFullTextPreviewTrigger()
+    val noDescLabel = stringResource(R.string.session_context_no_desc)
+    val timingText = if (item.breakEnabled) {
+        "${item.workMinutes}m / ${item.breakMinutes}m (${item.breakTitle})"
+    } else {
+        "${item.workMinutes}m • ${stringResource(R.string.no_break_short)}"
+    }
+    val fullDetailsBody = buildString {
+        append(timingText)
+        append("\n\n")
+        append(item.description.trim().ifEmpty { noDescLabel })
+        if (item.tags.isNotEmpty()) {
+            append("\n\n")
+            append(item.tags.joinToString(", ") { "#$it" })
+        }
+    }
 
     Box {
         Card(
@@ -1371,13 +1914,21 @@ private fun QuickPresetCard(
                         }
                     }
 
-                    if (item.isPinned && isRecent) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = stringResource(R.string.quick_preset_pinned),
-                            tint = WorkIndigo,
-                            modifier = Modifier.size(13.dp),
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (item.purpose == SessionPurpose.RESTFUL) {
+                            SessionPurposeBadge(purpose = SessionPurpose.RESTFUL, compact = true)
+                        }
+                        if (item.isPinned && isRecent) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = stringResource(R.string.quick_preset_pinned),
+                                tint = WorkIndigo,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1426,16 +1977,30 @@ private fun QuickPresetCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = BreakEmerald.copy(alpha = 0.16f),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.minutes_short, item.breakMinutes),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BreakEmerald,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
+                    if (item.breakEnabled) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BreakEmerald.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.minutes_short, item.breakMinutes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BreakEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.no_break_short),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1478,6 +2043,21 @@ private fun QuickPresetCard(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.preset_quick_actions_preview)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = titleColor,
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    triggerPreview(item.title, fullDetailsBody, titleColor)
+                },
+                modifier = Modifier.testTag("quick_preset_preview_${item.key}"),
+            )
             DropdownMenuItem(
                 text = {
                     Text(
@@ -1525,6 +2105,13 @@ fun DurationStepperRow(
     accent: Color,
     onMinutesChange: (Int) -> Unit,
 ) {
+    var textValue by remember { mutableStateOf(minutes.toString()) }
+    LaunchedEffect(minutes) {
+        if (textValue.toIntOrNull() != minutes) {
+            textValue = minutes.toString()
+        }
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1543,16 +2130,40 @@ fun DurationStepperRow(
                 Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
             }
             OutlinedTextField(
-                value = minutes.toString(),
+                value = textValue,
                 onValueChange = { raw ->
-                    val parsed = raw.filter { it.isDigit() }.toIntOrNull()
-                    if (parsed != null) onMinutesChange(parsed.coerceIn(min, max))
+                    val digits = raw.filter { it.isDigit() }.take(3)
+                    textValue = digits
+                    val parsed = digits.toIntOrNull()
+                    if (parsed != null) {
+                        val clamped = parsed.coerceIn(min, max)
+                        onMinutesChange(clamped)
+                    }
                 },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        val parsed = textValue.toIntOrNull()
+                        val resolved = (parsed ?: min).coerceIn(min, max)
+                        textValue = resolved.toString()
+                        onMinutesChange(resolved)
+                    }
+                ),
                 modifier = Modifier
-                    .width(64.dp)
-                    .padding(horizontal = 4.dp),
+                    .width(72.dp)
+                    .padding(horizontal = 4.dp)
+                    .onFocusChanged { focusState ->
+                        if (!focusState.isFocused) {
+                            val parsed = textValue.toIntOrNull()
+                            val resolved = (parsed ?: minutes).coerceIn(min, max)
+                            textValue = resolved.toString()
+                            onMinutesChange(resolved)
+                        }
+                    },
             )
             FilledTonalIconButton(
                 onClick = { onMinutesChange((minutes + 5).coerceAtMost(max)) },

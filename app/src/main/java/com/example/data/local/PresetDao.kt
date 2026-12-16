@@ -9,11 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PresetDao {
-    @Query("SELECT * FROM presets ORDER BY isPinned DESC, isDefault DESC, createdAt ASC")
+    @Query("SELECT * FROM presets WHERE deletedAtMillis IS NULL ORDER BY isPinned DESC, isDefault DESC, createdAt ASC")
     fun observeAll(): Flow<List<PresetEntity>>
 
-    @Query("SELECT * FROM presets")
+    @Query("SELECT * FROM presets WHERE deletedAtMillis IS NOT NULL ORDER BY deletedAtMillis DESC")
+    fun observeTrash(): Flow<List<PresetEntity>>
+
+    @Query("SELECT * FROM presets WHERE deletedAtMillis IS NULL")
     suspend fun getAllOnce(): List<PresetEntity>
+
+    @Query("SELECT * FROM presets")
+    suspend fun getAllIncludingTrashOnce(): List<PresetEntity>
 
     @Query("SELECT COUNT(*) FROM presets")
     suspend fun getCount(): Int
@@ -27,8 +33,20 @@ interface PresetDao {
     @Update
     suspend fun update(preset: PresetEntity)
 
+    @Query("UPDATE presets SET deletedAtMillis = :deletedAtMillis WHERE id = :id")
+    suspend fun softDeleteById(id: Long, deletedAtMillis: Long)
+
+    @Query("UPDATE presets SET deletedAtMillis = :deletedAtMillis WHERE id IN (:ids)")
+    suspend fun softDeleteByIds(ids: List<Long>, deletedAtMillis: Long)
+
+    @Query("UPDATE presets SET deletedAtMillis = NULL WHERE id = :id")
+    suspend fun restoreById(id: Long)
+
     @Query("DELETE FROM presets WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM presets WHERE deletedAtMillis IS NOT NULL")
+    suspend fun emptyTrash()
 
     @Query("DELETE FROM presets")
     suspend fun deleteAll()

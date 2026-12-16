@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_timer">Timer</string>
     <string name="nav_presets">Presets</string>
+    <string name="nav_calendar">Calendar</string>
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
 
@@ -86,8 +87,8 @@
     <!-- History Screen -->
     <string name="history_title">Session History</string>
     <string name="history_clear">Clear All</string>
-    <string name="history_clear_confirm_title">Clear Session History?</string>
-    <string name="history_clear_confirm_msg">This will permanently remove all logged work and break intervals.</string>
+    <string name="history_clear_confirm_title">Move All History to Trash?</string>
+    <string name="history_clear_confirm_msg">All logged sessions will be moved to Trash where you can restore them later.</string>
     <string name="filter_today">Today</string>
     <string name="filter_week">This Week</string>
     <string name="filter_all">All Time</string>
@@ -213,4 +214,209 @@
     <string name="title_color_pick_three">3 free colors to choose from:</string>
     <string name="cd_refresh_free_colors">Roll 3 other free colors</string>
     <string name="cd_select_color">Select color</string>
+
+    <!-- Idle Tracking -->
+    <string name="phase_idle">Idle</string>
+    <string name="filter_type_idle">Idle</string>
+    <string name="default_idle_title">Idle</string>
+    <string name="idle_pause_note">Paused during: %s</string>
+    <string name="history_idle_value">Idle: %s</string>
+    <string name="history_live_idle">Current idle: %s</string>
+
+    <!-- Clear Field & Optional Break -->
+    <string name="cd_clear_field">Clear text</string>
+    <string name="no_break_short">No break</string>
+    <string name="session_break_enabled_label">Break after work</string>
+
+    <!-- History Idle Display & Past Templates -->
+    <string name="history_time_plain">%1$s • %2$s – %3$s</string>
+    <string name="history_idle_duration">Idle time: %s</string>
+    <string name="history_apply_past_template">Fill from past session</string>
+    <string name="history_apply_template_duration">Apply duration: %s</string>
+
+    <!-- Settings Quick Jump & Typical Activities -->
+    <string name="settings_jump_overlay">Overlay</string>
+    <string name="settings_jump_transitions">Transitions</string>
+    <string name="settings_jump_sound">Sound</string>
+    <string name="settings_jump_activities">Activities</string>
+    <string name="settings_jump_backup">Backup</string>
+    <string name="settings_jump_permissions">Permissions</string>
+    <string name="settings_section_activities">Typical Activities</string>
+    <string name="settings_track_activities">Track typical activities</string>
+    <string name="settings_track_activities_desc">Suggest recurring activities and remind you around their usual or scheduled time</string>
+    <string name="settings_activity_snooze_label">Default reminder snooze</string>
+    <string name="settings_activity_list_header">Detected &amp; scheduled activities</string>
+    <string name="settings_activity_no_detected">Complete the same work activity at least twice to track and schedule reminders.</string>
+    <string name="settings_activity_time_set">Scheduled: %s</string>
+    <string name="settings_activity_time_auto">Usual time: %s (auto)</string>
+    <string name="settings_activity_time_unset">%d sessions • No fixed time</string>
+
+    <!-- Typical Activity Banner, Dialog & Notifications -->
+    <string name="notif_channel_activity_name">Activity Reminders</string>
+    <string name="notif_channel_activity_desc">Reminders for recurring and scheduled focus activities</string>
+    <string name="activity_notif_title">Time for “%s”</string>
+    <string name="activity_notif_body">Usual focus duration: %d min</string>
+    <string name="activity_action_start">Start</string>
+    <string name="activity_action_snooze_short">Later (%dm)</string>
+    <string name="activity_action_dismiss_today">Not today</string>
+    <string name="activity_action_set_time">Set time</string>
+    <string name="activity_banner_due_title">Usual time: %s</string>
+    <string name="activity_banner_due_time">~%1$d min • Around %2$s</string>
+    <string name="activity_banner_flexible_title">Suggested activity: %s</string>
+    <string name="activity_banner_flexible_desc">Usually %d min • Set a reminder time or start now</string>
+    <string name="activity_schedule_dialog_title">Schedule: %s</string>
+    <string name="activity_schedule_time_hint">Choose the preferred daily time for reminders, or snooze for later.</string>
+    <string name="activity_snooze_custom_label">Or postpone reminder</string>
+    <string name="activity_snooze_for">Postpone for %d min</string>
+    <string name="activity_clear_schedule">Clear fixed time</string>
+
+    <!-- Manual History Entry & Smart Template Matching -->
+    <string name="history_add_manual">Add Entry</string>
+    <string name="history_add_manual_title">Log Missed Session</string>
+    <string name="history_date_label">Date</string>
+    <string name="history_date_yesterday">Yesterday</string>
+    <string name="history_smart_templates_title">Smart suggestions</string>
+    <string name="history_template_match_time">Usual around %2$s: “%1$s”</string>
+    <string name="history_template_match_title">Matches title: “%s”</string>
+    <string name="history_template_match_duration">Matches ~%2$d min: “%1$s”</string>
+    <string name="history_min_one_minute_error">Session must be at least 1 minute long</string>
+    <string name="manual_idle_trim_notice">Overlapping idle time (%s) will be trimmed automatically.</string>
+
+    <!-- Daily Focus Goal Tracker -->
+    <string name="daily_goal_title">Daily focus goal</string>
+    <string name="daily_goal_reached_badge">Goal reached!</string>
+    <string name="daily_goal_remaining">%s left</string>
+    <string name="daily_goal_bonus">+%s extra</string>
+    <string name="daily_goal_live_badge">Live</string>
+    <string name="daily_goal_dialog_title">Daily Focus Target</string>
+    <string name="daily_goal_dialog_hint">Pick a quick preset or enter a custom target (15m – 12h).</string>
+    <string name="daily_goal_presets_label">Quick presets</string>
+    <string name="daily_goal_custom_hours">Hours</string>
+    <string name="daily_goal_custom_minutes">Minutes</string>
+    <string name="daily_goal_selected_preview">Target: %1$s • Today: %2$s (%3$d%%)</string>
+    <string name="daily_goal_validation_error">Enter a goal between 15 minutes and 12 hours</string>
+    <string name="daily_goal_duration_hm">%1$dh %2$dm</string>
+    <string name="daily_goal_duration_h">%dh</string>
+    <string name="daily_goal_duration_m">%dm</string>
+    <string name="daily_goal_duration_ms">%1$dm %2$02ds</string>
+    <string name="daily_goal_duration_hms">%1$dh %2$02dm %3$02ds</string>
+    <string name="settings_jump_goal">Goal</string>
+    <string name="settings_section_daily_goal">Daily Focus Goal</string>
+    <string name="settings_daily_goal_desc">Synced directly with the goal tracker card on the Timer screen</string>
+    <string name="settings_daily_goal_custom_btn">Custom time…</string>
+
+    <!-- Session Purpose Classification & Composite Daily Goal -->
+    <string name="purpose_section_label">Session Type</string>
+    <string name="purpose_productive">Useful</string>
+    <string name="purpose_restful">Restful</string>
+    <string name="purpose_productive_hint">Counts toward daily goal</string>
+    <string name="purpose_restful_hint">Not counted in daily goal</string>
+    <string name="purpose_selection_required">Please choose: Useful or Restful</string>
+    <string name="daily_goal_tasks_ratio">%1$d/%2$d tasks</string>
+    <string name="daily_goal_plan_hint">Daily recurring plan of useful tasks. Progress resets at 00:00, and restful sessions are excluded.</string>
+    <string name="daily_goal_plan_empty">No tasks in daily plan yet. Add useful tasks below or use a single general daily target.</string>
+    <string name="daily_goal_add_from_useful">Add from useful presets &amp; history</string>
+    <string name="daily_goal_custom_task_label">New useful task</string>
+    <string name="daily_goal_add_task_btn">Add</string>
+    <string name="daily_goal_task_min_label">Min</string>
+    <string name="daily_goal_no_useful_candidates">No useful presets yet — add a task manually above.</string>
+    <string name="daily_goal_fallback_section">General daily target (when task list is empty)</string>
+    <string name="daily_goal_plan_total_label">Plan total: %1$s (%2$d tasks)</string>
+    <string name="daily_goal_clear_plan_btn">Clear list</string>
+    <string name="daily_goal_task_validation_error">Each task needs 1–720 minutes</string>
+    <string name="settings_daily_goal_plan_summary">Daily plan: %1$d tasks (%2$s)</string>
+    <string name="settings_daily_goal_edit_plan_btn">Configure Daily Plan…</string>
+    <string name="daily_goal_restful_excluded_note">Restful sessions do not count toward the daily goal</string>
+    <string name="cd_remove_goal_task">Remove task from plan</string>
+
+    <!-- Delete Confirmation & Trash -->
+    <string name="delete_session_confirm_title">Delete session?</string>
+    <string name="delete_session_confirm_msg">Move “%1$s” (%2$s) to Trash? You can restore it anytime from History Trash.</string>
+    <string name="delete_preset_confirm_title">Delete preset?</string>
+    <string name="delete_preset_confirm_msg">Move preset “%s” to Trash? You can restore it anytime from Presets Trash.</string>
+    <string name="move_to_trash_action">Move to Trash</string>
+    <string name="trash_button_label">Trash</string>
+    <string name="trash_button_count">Trash (%d)</string>
+    <string name="trash_sessions_title">History Trash</string>
+    <string name="trash_presets_title">Presets Trash</string>
+    <string name="trash_sessions_empty">Trash is empty. Deleted sessions stay here until you remove them permanently.</string>
+    <string name="trash_presets_empty">Trash is empty. Deleted presets stay here until you remove them permanently.</string>
+    <string name="trash_deleted_at">Deleted: %s</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_delete_forever">Delete Forever</string>
+    <string name="trash_empty_all">Empty Trash</string>
+    <string name="trash_empty_confirm_title">Empty Trash permanently?</string>
+    <string name="trash_empty_sessions_confirm_msg">%d sessions in Trash will be permanently deleted and cannot be recovered.</string>
+    <string name="trash_empty_presets_confirm_msg">%d presets in Trash will be permanently deleted and cannot be recovered.</string>
+    <string name="trash_delete_forever_confirm_title">Delete permanently?</string>
+    <string name="trash_delete_forever_confirm_msg">“%s” will be permanently deleted and cannot be restored.</string>
+    <string name="close">Close</string>
+
+    <!-- Multi-Select Deletion & Full-Text Preview -->
+    <string name="selected_count">%d selected</string>
+    <string name="select_all">Select All</string>
+    <string name="deselect_all">Clear Selection</string>
+    <string name="delete_selected">Delete</string>
+    <string name="delete_selected_presets_confirm_title">Delete %d presets?</string>
+    <string name="delete_selected_presets_confirm_msg">Move %d selected presets to Trash? You can restore them anytime from Presets Trash.</string>
+    <string name="delete_selected_sessions_confirm_title">Delete %d sessions?</string>
+    <string name="delete_selected_sessions_confirm_msg">Move %d selected sessions to Trash? You can restore them anytime from History Trash.</string>
+    <string name="purpose_productive_full_desc">Counts toward your daily focus goal. Choose Useful for deep work, studying, reading, coding, or any intentional effort that should advance your daily target.</string>
+    <string name="purpose_restful_full_desc">Does not count toward your daily focus goal. Choose Restful for leisure, gaming, relaxing, or tracked breaks that should be logged in history without inflating productivity totals.</string>
+    <string name="preset_recent_not_deletable_hint">From history (not a saved preset)</string>
+    <string name="preset_quick_actions_preview">View Full Description</string>
+    <string name="session_context_no_desc">No description added</string>
+    <string name="session_tags_label">Tags: %s</string>
+    <string name="cd_selection_checkbox">Select %s</string>
+
+    <!-- Stopwatch Mode & Target Alert -->
+    <string name="mode_timer">Timer</string>
+    <string name="mode_stopwatch">Stopwatch</string>
+    <string name="stopwatch_target_label">Alert Target</string>
+    <string name="stopwatch_target_chip">Alert at %s</string>
+    <string name="stopwatch_no_target">No alert target</string>
+    <string name="stopwatch_target_reached_badge">Target %s reached</string>
+    <string name="stopwatch_target_dialog_title">Stopwatch Alert Time</string>
+    <string name="stopwatch_target_dialog_hint">Plays a single crescendo sound &amp; notification when elapsed time reaches this mark, then continues counting.</string>
+    <string name="stopwatch_running_hint">Stopwatch running</string>
+    <string name="stopwatch_notif_reached_title">Stopwatch goal reached: “%s”</string>
+    <string name="stopwatch_notif_reached_body">%s elapsed — stopwatch keeps running</string>
+    <string name="stopwatch_status_short">Stopwatch • %s</string>
+
+    <!-- Overlay 5s Auto-Hide & Settings -->
+    <string name="settings_overlay_auto_hide_5sec">Auto-hide overlay after 5s</string>
+    <string name="settings_overlay_auto_hide_5sec_desc">Hide the floating window after 5 seconds without touching it; timer continues in notification</string>
+    <string name="overlay_auto_hide_5s_short">Auto-hide 5s</string>
+    <string name="overlay_auto_hide_on">5s Hide: ON</string>
+    <string name="overlay_auto_hide_off">5s Hide: OFF</string>
+    <string name="perm_exact_alarm_title">Exact Scheduled Alarms</string>
+    <string name="perm_exact_alarm_desc">Ensures Calendar sessions launch on time when the screen is off</string>
+
+    <!-- Calendar & Scheduled Windows -->
+    <string name="calendar_title">Schedule Calendar</string>
+    <string name="calendar_today_btn">Today</string>
+    <string name="calendar_prev_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_day_schedule_header">Schedule for %s</string>
+    <string name="calendar_empty_day">No scheduled sessions on this day</string>
+    <string name="calendar_empty_day_desc">Tap + to plan a Timer or Stopwatch window with automatic launch.</string>
+    <string name="calendar_add_event">Schedule Session</string>
+    <string name="calendar_edit_event">Edit Scheduled Session</string>
+    <string name="calendar_date_label">Start Date (YYYY-MM-DD)</string>
+    <string name="calendar_start_time_label">Start (HH:MM)</string>
+    <string name="calendar_end_time_label">End (HH:MM)</string>
+    <string name="calendar_window_duration">Window: %s</string>
+    <string name="calendar_repeat_label">Repeat</string>
+    <string name="repeat_once">Once</string>
+    <string name="repeat_daily">Daily</string>
+    <string name="repeat_weekdays">Days of week</string>
+    <string name="calendar_auto_overlay_label">Show floating overlay on auto-start</string>
+    <string name="calendar_delete_confirm_title">Delete scheduled session?</string>
+    <string name="calendar_delete_confirm_msg">Remove “%1$s” (%2$s) from the schedule calendar?</string>
+    <string name="calendar_notif_started_title">Scheduled start: “%s”</string>
+    <string name="calendar_notif_started_timer">Timer started (%s window)</string>
+    <string name="calendar_notif_started_stopwatch">Stopwatch started (window until %s)</string>
+    <string name="calendar_date_format_error">Enter date as YYYY-MM-DD</string>
+    <string name="calendar_weekdays_error">Select at least one day of week</string>
+    <string name="calendar_events_count">%d scheduled</string>
 </resources>

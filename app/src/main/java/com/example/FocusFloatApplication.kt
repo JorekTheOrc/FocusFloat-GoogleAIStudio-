@@ -16,6 +16,9 @@ class AppContainer(application: Application) {
             sessionHistoryDao = database.sessionHistoryDao(),
             tagHistoryDao = database.tagHistoryDao(),
             titleColorDao = database.titleColorDao(),
+            activityScheduleDao = database.activityScheduleDao(),
+            dailyGoalItemDao = database.dailyGoalItemDao(),
+            scheduledSessionDao = database.scheduledSessionDao(),
             runInTransaction = { block -> database.withTransaction { block() } },
         )
     }

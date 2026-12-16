@@ -2,8 +2,14 @@ package com.example.data.repository
 
 import com.example.data.backup.BackupPayload
 import com.example.data.backup.ImportMode
+import com.example.data.local.ActivityScheduleDao
+import com.example.data.local.ActivityScheduleEntity
+import com.example.data.local.DailyGoalItemDao
+import com.example.data.local.DailyGoalItemEntity
 import com.example.data.local.PresetDao
 import com.example.data.local.PresetEntity
+import com.example.data.local.ScheduledSessionDao
+import com.example.data.local.ScheduledSessionEntity
 import com.example.data.local.SessionHistoryDao
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryDao
@@ -11,7 +17,9 @@ import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorDao
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.SessionPurpose
 import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,14 +29,22 @@ class FocusRepository(
     private val sessionHistoryDao: SessionHistoryDao,
     private val tagHistoryDao: TagHistoryDao,
     private val titleColorDao: TitleColorDao,
+    private val activityScheduleDao: ActivityScheduleDao? = null,
+    private val dailyGoalItemDao: DailyGoalItemDao? = null,
+    private val scheduledSessionDao: ScheduledSessionDao? = null,
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) {
     private val seedMutex = Mutex()
 
     val presets: Flow<List<PresetEntity>> = presetDao.observeAll()
+    val trashedPresets: Flow<List<PresetEntity>> = presetDao.observeTrash()
     val history: Flow<List<SessionHistoryEntity>> = sessionHistoryDao.observeAll()
+    val trashedHistory: Flow<List<SessionHistoryEntity>> = sessionHistoryDao.observeTrash()
     val tagHistory: Flow<List<TagHistoryEntity>> = tagHistoryDao.observeAll()
     val titleColors: Flow<List<TitleColorEntity>> = titleColorDao.observeAll()
+    val activitySchedules: Flow<List<ActivityScheduleEntity>>? = activityScheduleDao?.observeAll()
+    val dailyGoalItems: Flow<List<DailyGoalItemEntity>>? = dailyGoalItemDao?.observeAll()
+    val scheduledSessions: Flow<List<ScheduledSessionEntity>>? = scheduledSessionDao?.observeAll()
 
     suspend fun ensureDefaultPresetsSeeded() {
         seedMutex.withLock {
@@ -40,6 +56,7 @@ class FocusRepository(
                             title = "Deep Focus",
                             workMinutes = 50,
                             breakMinutes = 10,
+                            breakEnabled = true,
                             breakTitle = "Перерыв",
                             isDefault = true,
                             isPinned = true,
@@ -49,6 +66,7 @@ class FocusRepository(
                             title = "Classic Pomodoro",
                             workMinutes = 25,
                             breakMinutes = 5,
+                            breakEnabled = true,
                             breakTitle = "Перерыв",
                             isDefault = true,
                             isPinned = true,
@@ -58,6 +76,7 @@ class FocusRepository(
                             title = "Quick Sprint",
                             workMinutes = 15,
                             breakMinutes = 3,
+                            breakEnabled = true,
                             breakTitle = "Перерыв",
                             isDefault = true,
                             isPinned = false,
@@ -67,6 +86,7 @@ class FocusRepository(
                             title = "Study Block",
                             workMinutes = 45,
                             breakMinutes = 15,
+                            breakEnabled = true,
                             breakTitle = "Перерыв",
                             isDefault = true,
                             isPinned = false,
@@ -166,9 +186,11 @@ class FocusRepository(
         title: String,
         workMinutes: Int,
         breakMinutes: Int,
+        breakEnabled: Boolean,
         breakTitle: String,
         description: String,
         tags: List<String>,
+        purpose: SessionPurpose = SessionPurpose.PRODUCTIVE,
     ): Boolean {
         val allPresets = presetDao.getAllOnce()
         val normalizedDesc = description.trim().lowercase()
@@ -179,6 +201,8 @@ class FocusRepository(
                 candidate.title.trim().equals(title.trim(), ignoreCase = true) &&
                     candidate.workMinutes == workMinutes &&
                     candidate.breakMinutes == breakMinutes &&
+                    candidate.breakEnabled == breakEnabled &&
+                    candidate.purpose == purpose &&
                     candidate.description.trim().lowercase() == normalizedDesc &&
                     candidate.tags.map { it.trim().lowercase() }.sorted() == normalizedTags
             }
@@ -194,9 +218,11 @@ class FocusRepository(
                     title = title.trim(),
                     workMinutes = workMinutes.coerceIn(1, 180),
                     breakMinutes = breakMinutes.coerceIn(1, 90),
+                    breakEnabled = breakEnabled,
                     breakTitle = breakTitle.trim().ifEmpty { "Перерыв" },
                     description = description.trim(),
                     tags = tags,
+                    purpose = purpose,
                     isDefault = false,
                     isPinned = true,
                     createdAt = System.currentTimeMillis(),
@@ -206,8 +232,189 @@ class FocusRepository(
         }
     }
 
+    suspend fun replaceDailyGoalPlan(items: List<DailyGoalItemEntity>) {
+        val dao = dailyGoalItemDao ?: return
+        val now = System.currentTimeMillis()
+        val normalized = items.mapIndexedNotNull { index, item ->
+            val clean = TitleColorHelper.cleanDisplayTitle(item.displayTitle)
+            val key = TitleColorHelper.normalizeTitleKey(clean)
+            if (key.isEmpty()) return@mapIndexedNotNull null
+            item.copy(
+                id = 0L,
+                normalizedTitle = key,
+                displayTitle = clean,
+                targetMinutes = item.targetMinutes.coerceIn(1, 720),
+                sortOrder = index,
+                createdAt = if (item.createdAt > 0L) item.createdAt else now,
+            )
+        }
+        runInTransaction {
+            dao.deleteAll()
+            if (normalized.isNotEmpty()) {
+                dao.insertAll(normalized)
+            }
+        }
+        normalized.forEach { ensureTitleColor(it.displayTitle) }
+    }
+
     suspend fun deletePreset(id: Long) {
+        presetDao.softDeleteById(id, System.currentTimeMillis())
+    }
+
+    suspend fun deletePresets(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        presetDao.softDeleteByIds(ids.toList(), System.currentTimeMillis())
+    }
+
+    suspend fun restorePreset(id: Long) {
+        presetDao.restoreById(id)
+    }
+
+    suspend fun permanentlyDeletePreset(id: Long) {
         presetDao.deleteById(id)
+    }
+
+    suspend fun emptyPresetTrash() {
+        presetDao.emptyTrash()
+    }
+
+    suspend fun getScheduledSessionsOnce(): List<ScheduledSessionEntity> {
+        return scheduledSessionDao?.getAllOnce() ?: emptyList()
+    }
+
+    suspend fun getScheduledSessionById(id: Long): ScheduledSessionEntity? {
+        return scheduledSessionDao?.getById(id)
+    }
+
+    suspend fun saveScheduledSession(
+        session: ScheduledSessionEntity,
+        explicitColorArgb: Long? = null,
+    ): Long {
+        val dao = scheduledSessionDao ?: return 0L
+        recordTagsUsed(session.tags)
+        ensureTitleColor(session.title, explicitColorArgb)
+        val normalized = session.copy(
+            title = session.title.trim(),
+            description = session.description.trim(),
+            startMinuteOfDay = session.startMinuteOfDay.coerceIn(0, 23 * 60 + 58),
+            endMinuteOfDay = session.endMinuteOfDay.coerceIn(
+                (session.startMinuteOfDay + 1).coerceAtMost(23 * 60 + 59),
+                23 * 60 + 59,
+            ),
+            stopwatchAlertMinutes = session.stopwatchAlertMinutes.coerceIn(0, 720),
+            breakMinutes = session.breakMinutes.coerceIn(1, 90),
+        )
+        return if (normalized.id == 0L) {
+            dao.insert(normalized)
+        } else {
+            dao.update(normalized)
+            normalized.id
+        }
+    }
+
+    suspend fun toggleScheduledSessionEnabled(id: Long, enabled: Boolean) {
+        scheduledSessionDao?.setEnabled(id, enabled)
+    }
+
+    suspend fun markScheduledSessionTriggered(id: Long, dateKey: String) {
+        scheduledSessionDao?.markTriggered(id, dateKey)
+    }
+
+    suspend fun deleteScheduledSession(id: Long) {
+        scheduledSessionDao?.deleteById(id)
+    }
+
+    suspend fun saveActivitySchedule(
+        normalizedTitle: String,
+        displayTitle: String,
+        preferredHour: Int?,
+        preferredMinute: Int,
+        defaultWorkMinutes: Int,
+    ) {
+        val dao = activityScheduleDao ?: return
+        val existing = dao.getByNormalizedTitle(normalizedTitle)
+        val now = System.currentTimeMillis()
+        dao.upsert(
+            (existing ?: ActivityScheduleEntity(
+                normalizedTitle = normalizedTitle,
+                displayTitle = displayTitle,
+            )).copy(
+                displayTitle = displayTitle,
+                preferredHour = preferredHour?.coerceIn(0, 23),
+                preferredMinute = preferredMinute.coerceIn(0, 59),
+                defaultWorkMinutes = defaultWorkMinutes.coerceIn(1, 180),
+                dismissedDateKey = null,
+                snoozedUntilMillis = 0L,
+                updatedAt = now,
+            )
+        )
+    }
+
+    suspend fun snoozeActivity(
+        normalizedTitle: String,
+        displayTitle: String,
+        untilMillis: Long,
+        defaultWorkMinutes: Int,
+    ) {
+        val dao = activityScheduleDao ?: return
+        val existing = dao.getByNormalizedTitle(normalizedTitle)
+        dao.upsert(
+            (existing ?: ActivityScheduleEntity(
+                normalizedTitle = normalizedTitle,
+                displayTitle = displayTitle,
+                defaultWorkMinutes = defaultWorkMinutes.coerceIn(1, 180),
+            )).copy(
+                displayTitle = displayTitle,
+                snoozedUntilMillis = untilMillis.coerceAtLeast(0L),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun dismissActivityForToday(
+        normalizedTitle: String,
+        displayTitle: String,
+        dateKey: String = TypicalActivityHelper.dateKeyFor(),
+        defaultWorkMinutes: Int = 15,
+    ) {
+        val dao = activityScheduleDao ?: return
+        val existing = dao.getByNormalizedTitle(normalizedTitle)
+        dao.upsert(
+            (existing ?: ActivityScheduleEntity(
+                normalizedTitle = normalizedTitle,
+                displayTitle = displayTitle,
+                defaultWorkMinutes = defaultWorkMinutes.coerceIn(1, 180),
+            )).copy(
+                displayTitle = displayTitle,
+                dismissedDateKey = dateKey,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun markActivityNotifiedToday(
+        normalizedTitle: String,
+        displayTitle: String,
+        dateKey: String = TypicalActivityHelper.dateKeyFor(),
+        defaultWorkMinutes: Int = 15,
+    ) {
+        val dao = activityScheduleDao ?: return
+        val existing = dao.getByNormalizedTitle(normalizedTitle)
+        dao.upsert(
+            (existing ?: ActivityScheduleEntity(
+                normalizedTitle = normalizedTitle,
+                displayTitle = displayTitle,
+                defaultWorkMinutes = defaultWorkMinutes.coerceIn(1, 180),
+            )).copy(
+                displayTitle = displayTitle,
+                lastNotifiedDateKey = dateKey,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun clearActivitySchedule(normalizedTitle: String) {
+        activityScheduleDao?.deleteByNormalizedTitle(normalizedTitle)
     }
 
     suspend fun logSession(session: SessionHistoryEntity): Long {
@@ -220,22 +427,74 @@ class FocusRepository(
         return sessionHistoryDao.insert(session)
     }
 
-    suspend fun updateHistoryItem(session: SessionHistoryEntity, explicitColorArgb: Long? = null) {
+    suspend fun saveManualHistorySession(
+        session: SessionHistoryEntity,
+        explicitColorArgb: Long? = null,
+        reconcileIdle: Boolean = true,
+    ): Long {
         if (session.type == IntervalType.WORK) {
             ensureTitleColor(session.title, explicitColorArgb)
         }
         if (session.tags.isNotEmpty()) {
             recordTagsUsed(session.tags)
         }
-        sessionHistoryDao.update(session)
+        var savedId = session.id
+        runInTransaction {
+            if (reconcileIdle && session.type != IntervalType.IDLE) {
+                val existing = sessionHistoryDao.getAllOnce()
+                val plan = TypicalActivityHelper.computeIdleReconciliationPlan(
+                    manualStartMillis = session.startTimeMillis,
+                    manualEndMillis = session.endTimeMillis,
+                    existingSessions = existing,
+                    excludedSessionId = session.id.takeIf { it > 0L },
+                )
+                plan.deleteIds.forEach { id -> sessionHistoryDao.deleteById(id) }
+                plan.updateItems.forEach { updatedIdle -> sessionHistoryDao.update(updatedIdle) }
+                if (plan.insertItems.isNotEmpty()) {
+                    sessionHistoryDao.insertAll(plan.insertItems)
+                }
+            }
+            savedId = if (session.id == 0L) {
+                sessionHistoryDao.insert(session)
+            } else {
+                sessionHistoryDao.update(session)
+                session.id
+            }
+        }
+        return savedId
+    }
+
+    suspend fun updateHistoryItem(session: SessionHistoryEntity, explicitColorArgb: Long? = null) {
+        saveManualHistorySession(
+            session = session,
+            explicitColorArgb = explicitColorArgb,
+            reconcileIdle = session.type != IntervalType.IDLE,
+        )
     }
 
     suspend fun deleteHistoryItem(id: Long) {
-        sessionHistoryDao.deleteById(id)
+        sessionHistoryDao.softDeleteById(id, System.currentTimeMillis())
+    }
+
+    suspend fun deleteHistoryItems(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        sessionHistoryDao.softDeleteByIds(ids.toList(), System.currentTimeMillis())
     }
 
     suspend fun clearHistory() {
-        sessionHistoryDao.deleteAll()
+        sessionHistoryDao.softDeleteAll(System.currentTimeMillis())
+    }
+
+    suspend fun restoreHistoryItem(id: Long) {
+        sessionHistoryDao.restoreById(id)
+    }
+
+    suspend fun permanentlyDeleteHistoryItem(id: Long) {
+        sessionHistoryDao.deleteById(id)
+    }
+
+    suspend fun emptyHistoryTrash() {
+        sessionHistoryDao.emptyTrash()
     }
 
     suspend fun recordTagsUsed(tags: List<String>) {
@@ -303,10 +562,13 @@ class FocusRepository(
         return BackupPayload(
             schemaVersion = BackupPayload.CURRENT_SCHEMA_VERSION,
             exportedAtMillis = System.currentTimeMillis(),
-            presets = presetDao.getAllOnce(),
-            history = sessionHistoryDao.getAllOnce(),
+            presets = presetDao.getAllIncludingTrashOnce(),
+            history = sessionHistoryDao.getAllIncludingTrashOnce(),
             tagHistory = tagHistoryDao.getAllOnce(),
             titleColors = titleColorDao.getAllOnce(),
+            activitySchedules = activityScheduleDao?.getAllOnce() ?: emptyList(),
+            dailyGoalItems = dailyGoalItemDao?.getAllOnce() ?: emptyList(),
+            scheduledSessions = scheduledSessionDao?.getAllOnce() ?: emptyList(),
             settings = settings,
         )
     }
@@ -323,6 +585,9 @@ class FocusRepository(
                     presetDao.deleteAll()
                     tagHistoryDao.deleteAll()
                     titleColorDao.deleteAll()
+                    activityScheduleDao?.deleteAll()
+                    dailyGoalItemDao?.deleteAll()
+                    scheduledSessionDao?.deleteAll()
 
                     if (payload.presets.isNotEmpty()) {
                         presetDao.insertAll(payload.presets.map { it.copy(id = 0L) })
@@ -335,6 +600,17 @@ class FocusRepository(
                     }
                     if (payload.titleColors.isNotEmpty()) {
                         titleColorDao.upsertAll(payload.titleColors)
+                    }
+                    if (payload.activitySchedules.isNotEmpty()) {
+                        activityScheduleDao?.upsertAll(payload.activitySchedules)
+                    }
+                    if (payload.dailyGoalItems.isNotEmpty()) {
+                        dailyGoalItemDao?.insertAll(payload.dailyGoalItems.mapIndexed { index, item ->
+                            item.copy(id = 0L, sortOrder = index)
+                        })
+                    }
+                    if (payload.scheduledSessions.isNotEmpty()) {
+                        scheduledSessionDao?.insertAll(payload.scheduledSessions.map { it.copy(id = 0L) })
                     }
                     ensureColorsForExistingTitlesLocked()
                 }
@@ -400,6 +676,51 @@ class FocusRepository(
                     if (mergedColors.isNotEmpty()) {
                         titleColorDao.upsertAll(mergedColors)
                     }
+
+                    val scheduleDao = activityScheduleDao
+                    if (scheduleDao != null && payload.activitySchedules.isNotEmpty()) {
+                        val existingSchedules = scheduleDao.getAllOnce().associateBy { it.normalizedTitle }
+                        val mergedSchedules = payload.activitySchedules.mapNotNull { incoming ->
+                            val cur = existingSchedules[incoming.normalizedTitle]
+                            if (cur == null || incoming.updatedAt > cur.updatedAt) incoming else null
+                        }
+                        if (mergedSchedules.isNotEmpty()) {
+                            scheduleDao.upsertAll(mergedSchedules)
+                        }
+                    }
+
+                    val goalDao = dailyGoalItemDao
+                    if (goalDao != null && payload.dailyGoalItems.isNotEmpty()) {
+                        val existingGoalKeys = goalDao.getAllOnce().map { it.normalizedTitle }.toMutableSet()
+                        var nextOrder = existingGoalKeys.size
+                        val newGoals = payload.dailyGoalItems.filter { incoming ->
+                            val key = TitleColorHelper.normalizeTitleKey(incoming.displayTitle)
+                            key.isNotEmpty() && existingGoalKeys.add(key)
+                        }.map { incoming ->
+                            val clean = TitleColorHelper.cleanDisplayTitle(incoming.displayTitle)
+                            incoming.copy(
+                                id = 0L,
+                                normalizedTitle = TitleColorHelper.normalizeTitleKey(clean),
+                                displayTitle = clean,
+                                sortOrder = nextOrder++,
+                            )
+                        }
+                        if (newGoals.isNotEmpty()) {
+                            goalDao.insertAll(newGoals)
+                        }
+                    }
+                    val schedSessionDao = scheduledSessionDao
+                    if (schedSessionDao != null && payload.scheduledSessions.isNotEmpty()) {
+                        val existingKeys = schedSessionDao.getAllOnce()
+                            .map { scheduledSessionSignature(it) }
+                            .toMutableSet()
+                        val toInsert = payload.scheduledSessions.filter { incoming ->
+                            existingKeys.add(scheduledSessionSignature(incoming))
+                        }.map { it.copy(id = 0L) }
+                        if (toInsert.isNotEmpty()) {
+                            schedSessionDao.insertAll(toInsert)
+                        }
+                    }
                     ensureColorsForExistingTitlesLocked()
                 }
             }
@@ -420,11 +741,15 @@ class FocusRepository(
 
         private fun presetSignature(p: PresetEntity): String {
             val normTags = p.tags.map { it.trim().lowercase() }.sorted().joinToString(",")
-            return "${p.title.trim().lowercase()}|${p.workMinutes}|${p.breakMinutes}|${p.description.trim().lowercase()}|$normTags"
+            return "${p.title.trim().lowercase()}|${p.workMinutes}|${p.breakMinutes}|${p.purpose.name}|${p.description.trim().lowercase()}|$normTags"
         }
 
         private fun sessionSignature(s: SessionHistoryEntity): String {
-            return "${s.startTimeMillis}|${s.type.name}|${s.title.trim().lowercase()}|${s.actualDurationSec}"
+            return "${s.startTimeMillis}|${s.type.name}|${s.purpose.name}|${s.title.trim().lowercase()}|${s.actualDurationSec}"
+        }
+
+        private fun scheduledSessionSignature(s: ScheduledSessionEntity): String {
+            return "${s.title.trim().lowercase()}|${s.dateKey}|${s.startMinuteOfDay}|${s.endMinuteOfDay}|${s.timingMode.name}|${s.repeatType.name}|${s.weekdaysMask}"
         }
     }
 }

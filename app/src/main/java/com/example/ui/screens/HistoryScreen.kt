@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,16 +33,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -48,10 +60,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,27 +80,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.ActivityScheduleEntity
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.PastWorkTemplate
+import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityHelper
 import com.example.service.TimerEngine
+import com.example.ui.components.ClearFieldTrailingIcon
+import com.example.ui.components.DeleteConfirmDialog
+import com.example.ui.components.FullTextPreviewHost
+import com.example.ui.components.HistoryTrashModalDialog
+import com.example.ui.components.SelectionActionBar
+import com.example.ui.components.SessionPurposeBadge
+import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.TrashHeaderButton
+import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.rememberFullTextPreviewTrigger
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.BreakEmerald
+import com.example.ui.theme.IdleAmber
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.WorkIndigo
 import kotlinx.coroutines.delay
@@ -113,6 +146,7 @@ private enum class TypeFilter {
     ALL,
     WORK,
     BREAK,
+    IDLE,
 }
 
 @Immutable
@@ -126,11 +160,13 @@ data class DayFocusBar(
 data class DailyWeeklyFocusSummary(
     val todayWorkSeconds: Int,
     val todayBreakSeconds: Int,
+    val todayIdleSeconds: Int,
     val todayCompletedWorkCount: Int,
     val weekWorkSeconds: Int,
     val weekBreakSeconds: Int,
+    val weekIdleSeconds: Int,
     val weekCompletedWorkCount: Int,
-    val liveBreakSeconds: Int,
+    val liveIdleSeconds: Int,
     val bars: List<DayFocusBar>,
 )
 
@@ -178,9 +214,11 @@ fun computeDailyWeeklyFocusSummary(
 
     var todayWorkSec = 0
     var todayBreakSec = 0
+    var todayIdleSec = 0
     var todayCompleted = 0
     var weekWorkSec = 0
     var weekBreakSec = 0
+    var weekIdleSec = 0
     var weekCompleted = 0
     val dayBuckets = IntArray(7)
 
@@ -210,10 +248,18 @@ fun computeDailyWeeklyFocusSummary(
                     weekBreakSec += session.actualDurationSec
                 }
             }
+            IntervalType.IDLE -> {
+                if (inToday) {
+                    todayIdleSec += session.actualDurationSec
+                }
+                if (inWeek) {
+                    weekIdleSec += session.actualDurationSec
+                }
+            }
         }
     }
 
-    val liveBreakSec = if (
+    val liveIdleSec = if (
         nonWorkSinceMillis > 0L &&
         nowMillis > nonWorkSinceMillis &&
         TimerEngine.isSameCalendarDay(nonWorkSinceMillis, nowMillis) &&
@@ -224,8 +270,8 @@ fun computeDailyWeeklyFocusSummary(
         0
     }
 
-    todayBreakSec += liveBreakSec
-    weekBreakSec += liveBreakSec
+    todayIdleSec += liveIdleSec
+    weekIdleSec += liveIdleSec
 
     val dayFormat = SimpleDateFormat("EE", locale)
     val bars = (0..6).map { offset ->
@@ -243,11 +289,13 @@ fun computeDailyWeeklyFocusSummary(
     return DailyWeeklyFocusSummary(
         todayWorkSeconds = todayWorkSec,
         todayBreakSeconds = todayBreakSec,
+        todayIdleSeconds = todayIdleSec,
         todayCompletedWorkCount = todayCompleted,
         weekWorkSeconds = weekWorkSec,
         weekBreakSeconds = weekBreakSec,
+        weekIdleSeconds = weekIdleSec,
         weekCompletedWorkCount = weekCompleted,
-        liveBreakSeconds = liveBreakSec,
+        liveIdleSeconds = liveIdleSec,
         bars = bars,
     )
 }
@@ -391,17 +439,25 @@ private fun buildMillisOnDay(baseDateMillis: Long, hour: Int, minute: Int, secon
     }.timeInMillis
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryScreen(
     sessions: List<SessionHistoryEntity>,
+    trashedSessions: List<SessionHistoryEntity> = emptyList(),
     presets: List<PresetEntity>,
     tagHistory: List<TagHistoryEntity>,
     titleColors: List<TitleColorEntity>,
     titleColorMap: Map<String, Long>,
     nonWorkSinceMillis: Long,
+    activitySchedules: List<ActivityScheduleEntity> = emptyList(),
+    onAddSession: (SessionHistoryEntity, Long?) -> Unit = { _, _ -> },
     onUpdateSession: (SessionHistoryEntity, Long?) -> Unit,
     onDeleteSession: (Long) -> Unit,
+    onDeleteSessions: (Set<Long>) -> Unit = {},
     onClearHistory: () -> Unit,
+    onRestoreSession: (Long) -> Unit = {},
+    onPermanentlyDeleteSession: (Long) -> Unit = {},
+    onEmptyHistoryTrash: () -> Unit = {},
     onRenameTagEverywhere: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -411,9 +467,15 @@ fun HistoryScreen(
     var selectedTitleFilter by remember { mutableStateOf<String?>(null) }
     var breakdownMode by remember { mutableStateOf(BreakdownMode.TAGS) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showTrashDialog by remember { mutableStateOf(false) }
+    var pendingDeleteSession by remember { mutableStateOf<SessionHistoryEntity?>(null) }
     var renamingTag by remember { mutableStateOf<String?>(null) }
     var editingSession by remember { mutableStateOf<SessionHistoryEntity?>(null) }
+    var isAddingManualSession by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedSessionIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(nonWorkSinceMillis) {
         nowMillis = System.currentTimeMillis()
@@ -423,6 +485,22 @@ fun HistoryScreen(
                 nowMillis = System.currentTimeMillis()
             }
         }
+    }
+
+    val existingSessionIds = remember(sessions) { sessions.map { it.id }.toSet() }
+    LaunchedEffect(existingSessionIds, isSelectionMode) {
+        val pruned = selectedSessionIds.intersect(existingSessionIds)
+        if (pruned != selectedSessionIds) {
+            selectedSessionIds = pruned
+        }
+        if (isSelectionMode && existingSessionIds.isEmpty()) {
+            isSelectionMode = false
+        }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        isSelectionMode = false
+        selectedSessionIds = emptySet()
     }
 
     val availableTags = remember(sessions) {
@@ -461,6 +539,7 @@ fun HistoryScreen(
                 TypeFilter.ALL -> true
                 TypeFilter.WORK -> session.type == IntervalType.WORK
                 TypeFilter.BREAK -> session.type == IntervalType.BREAK
+                TypeFilter.IDLE -> session.type == IntervalType.IDLE
             }
             val matchesTag = when (selectedTagFilter) {
                 null -> true
@@ -485,28 +564,66 @@ fun HistoryScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(R.string.history_title),
-                    style = MaterialTheme.typography.headlineMedium,
+            if (isSelectionMode) {
+                val visibleIds = remember(filtered) { filtered.map { it.id }.toSet() }
+                val allSelected = visibleIds.isNotEmpty() && selectedSessionIds.containsAll(visibleIds)
+                SelectionActionBar(
+                    selectedCount = selectedSessionIds.size,
+                    allSelected = allSelected,
+                    onToggleSelectAll = {
+                        selectedSessionIds = if (allSelected) {
+                            selectedSessionIds - visibleIds
+                        } else {
+                            selectedSessionIds + visibleIds
+                        }
+                    },
+                    onCancel = {
+                        isSelectionMode = false
+                        selectedSessionIds = emptySet()
+                    },
+                    onDeleteSelected = {
+                        if (selectedSessionIds.isNotEmpty()) {
+                            showBatchDeleteConfirm = true
+                        }
+                    },
                 )
-                if (sessions.isNotEmpty()) {
-                    TextButton(
-                        onClick = { showClearDialog = true },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("clear_history_button"),
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.history_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                        TrashHeaderButton(
+                            count = trashedSessions.size,
+                            onClick = { showTrashDialog = true },
+                            testTag = "history_trash_button",
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.history_clear))
+                        if (sessions.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showClearDialog = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.testTag("clear_history_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(R.string.history_clear))
+                            }
+                        }
                     }
                 }
             }
@@ -557,6 +674,16 @@ fun HistoryScreen(
                         },
                         label = { Text(stringResource(R.string.filter_type_break)) },
                         modifier = Modifier.testTag("filter_break"),
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = typeFilter == TypeFilter.IDLE,
+                        onClick = {
+                            typeFilter = if (typeFilter == TypeFilter.IDLE) TypeFilter.ALL else TypeFilter.IDLE
+                        },
+                        label = { Text(stringResource(R.string.filter_type_idle)) },
+                        modifier = Modifier.testTag("filter_idle"),
                     )
                 }
             }
@@ -624,11 +751,46 @@ fun HistoryScreen(
                     }
                     items(availableTags, key = { it }) { tag ->
                         val active = selectedTagFilter.equals(tag, ignoreCase = true)
-                        FilterChip(
-                            selected = active,
-                            onClick = { selectedTagFilter = if (active) null else tag },
-                            label = { Text("# $tag") },
-                        )
+                        val triggerPreview = rememberFullTextPreviewTrigger()
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .combinedClickable(
+                                    onClick = { selectedTagFilter = if (active) null else tag },
+                                    onLongClick = { triggerPreview("# $tag", tag, WorkIndigo) },
+                                )
+                                .minimumInteractiveComponentSize()
+                                .testTag("history_tag_filter_$tag"),
+                        ) {
+                            Text(
+                                text = "# $tag",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = 180.dp)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -637,8 +799,10 @@ fun HistoryScreen(
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 92.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("history_lazy_list"),
             ) {
                 item(key = "unified_summary_analytics") {
                     HistorySummaryAnalyticsCard(
@@ -705,9 +869,23 @@ fun HistoryScreen(
                             isWork = session.type == IntervalType.WORK,
                             titleColorMap = titleColorMap,
                         )
+                        val isSelected = session.id in selectedSessionIds
                         SessionHistoryRow(
                             session = session,
                             titleColor = titleColor,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onToggleSelect = {
+                                selectedSessionIds = if (session.id in selectedSessionIds) {
+                                    selectedSessionIds - session.id
+                                } else {
+                                    selectedSessionIds + session.id
+                                }
+                            },
+                            onEnterSelection = {
+                                isSelectionMode = true
+                                selectedSessionIds = selectedSessionIds + session.id
+                            },
                             onEdit = { editingSession = session },
                             onTagClick = { clicked ->
                                 selectedTagFilter = if (selectedTagFilter.equals(clicked, ignoreCase = true)) {
@@ -716,11 +894,24 @@ fun HistoryScreen(
                                     clicked
                                 }
                             },
-                            onDelete = { onDeleteSession(session.id) },
+                            onDelete = { pendingDeleteSession = session },
                         )
                     }
                 }
             }
+        }
+        if (!isSelectionMode) {
+            ExtendedFloatingActionButton(
+                onClick = { isAddingManualSession = true },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                text = { Text(stringResource(R.string.history_add_manual)) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 16.dp)
+                    .testTag("add_manual_session_fab"),
+            )
         }
     }
 
@@ -748,6 +939,55 @@ fun HistoryScreen(
         )
     }
 
+    pendingDeleteSession?.let { target ->
+        val rangeText = remember(target.startTimeMillis, target.endTimeMillis) {
+            val dateFmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+            val endFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+            "${dateFmt.format(Date(target.startTimeMillis))}–${endFmt.format(Date(target.endTimeMillis))}"
+        }
+        DeleteConfirmDialog(
+            title = stringResource(R.string.delete_session_confirm_title),
+            message = stringResource(R.string.delete_session_confirm_msg, target.title, rangeText),
+            confirmLabel = stringResource(R.string.move_to_trash_action),
+            confirmTag = "confirm_delete_session_button",
+            dismissTag = "cancel_delete_session_button",
+            onConfirm = {
+                onDeleteSession(target.id)
+                pendingDeleteSession = null
+            },
+            onDismiss = { pendingDeleteSession = null },
+        )
+    }
+
+    if (showBatchDeleteConfirm && selectedSessionIds.isNotEmpty()) {
+        DeleteConfirmDialog(
+            title = stringResource(R.string.delete_selected_sessions_confirm_title, selectedSessionIds.size),
+            message = stringResource(R.string.delete_selected_sessions_confirm_msg, selectedSessionIds.size),
+            confirmLabel = stringResource(R.string.move_to_trash_action),
+            confirmTag = "confirm_batch_delete_sessions_button",
+            dismissTag = "cancel_batch_delete_sessions_button",
+            onConfirm = {
+                val toDelete = selectedSessionIds
+                showBatchDeleteConfirm = false
+                isSelectionMode = false
+                selectedSessionIds = emptySet()
+                onDeleteSessions(toDelete)
+            },
+            onDismiss = { showBatchDeleteConfirm = false },
+        )
+    }
+
+    if (showTrashDialog) {
+        HistoryTrashModalDialog(
+            trashedSessions = trashedSessions,
+            titleColorMap = titleColorMap,
+            onRestoreSession = onRestoreSession,
+            onPermanentlyDeleteSession = onPermanentlyDeleteSession,
+            onEmptyTrash = onEmptyHistoryTrash,
+            onDismiss = { showTrashDialog = false },
+        )
+    }
+
     renamingTag?.let { oldTag ->
         RenameTagDialog(
             currentName = oldTag,
@@ -762,18 +1002,27 @@ fun HistoryScreen(
         )
     }
 
-    editingSession?.let { target ->
+    if (isAddingManualSession || editingSession != null) {
         EditHistorySessionDialog(
-            session = target,
+            session = editingSession,
             presets = presets,
             allHistory = sessions,
+            activitySchedules = activitySchedules,
             tagHistory = tagHistory,
             titleColors = titleColors,
             titleColorMap = titleColorMap,
             onRenameTagEverywhere = onRenameTagEverywhere,
-            onDismiss = { editingSession = null },
-            onSave = { updated, chosenColorArgb ->
-                onUpdateSession(updated, chosenColorArgb)
+            onDismiss = {
+                isAddingManualSession = false
+                editingSession = null
+            },
+            onSave = { saved, chosenColorArgb ->
+                if (editingSession == null) {
+                    onAddSession(saved, chosenColorArgb)
+                } else {
+                    onUpdateSession(saved, chosenColorArgb)
+                }
+                isAddingManualSession = false
                 editingSession = null
             },
         )
@@ -839,21 +1088,21 @@ private fun HistorySummaryAnalyticsCard(
                 }
             }
 
-            if (summary.liveBreakSeconds >= 60) {
+            if (summary.liveIdleSeconds >= 60) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = BreakEmerald.copy(alpha = 0.14f),
-                    modifier = Modifier.testTag("live_break_badge"),
+                    color = IdleAmber.copy(alpha = 0.14f),
+                    modifier = Modifier.testTag("live_idle_badge"),
                 ) {
                     Text(
                         text = stringResource(
-                            R.string.history_live_break,
-                            formatDurationCompact(summary.liveBreakSeconds),
+                            R.string.history_live_idle,
+                            formatDurationCompact(summary.liveIdleSeconds),
                         ),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = MonoFontFamily,
-                        color = BreakEmerald,
+                        color = IdleAmber,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
@@ -872,6 +1121,10 @@ private fun HistorySummaryAnalyticsCard(
                         R.string.history_breaks_value,
                         formatDurationCompact(summary.todayBreakSeconds),
                     ),
+                    idleText = stringResource(
+                        R.string.history_idle_value,
+                        formatDurationCompact(summary.todayIdleSeconds),
+                    ),
                     sessionsText = stringResource(
                         R.string.history_sessions_count,
                         summary.todayCompletedWorkCount,
@@ -885,6 +1138,10 @@ private fun HistorySummaryAnalyticsCard(
                     breakText = stringResource(
                         R.string.history_breaks_value,
                         formatDurationCompact(summary.weekBreakSeconds),
+                    ),
+                    idleText = stringResource(
+                        R.string.history_idle_value,
+                        formatDurationCompact(summary.weekIdleSeconds),
                     ),
                     sessionsText = stringResource(
                         R.string.history_sessions_count,
@@ -1026,6 +1283,7 @@ private fun SummaryPeriodTile(
     label: String,
     workText: String,
     breakText: String,
+    idleText: String,
     sessionsText: String,
     accent: Color,
     modifier: Modifier = Modifier,
@@ -1068,6 +1326,14 @@ private fun SummaryPeriodTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = idleText,
+                style = MaterialTheme.typography.labelMedium,
+                color = IdleAmber,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1102,6 +1368,7 @@ private fun BreakdownToggleTab(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BreakdownProgressRow(
     item: CategoryBreakdownItem,
@@ -1115,6 +1382,9 @@ private fun BreakdownProgressRow(
         else -> MaterialTheme.colorScheme.primary
     }
     val pct = (item.shareFraction * 100f).roundToInt().coerceIn(0, 100)
+    val triggerPreview = rememberFullTextPreviewTrigger()
+    val displayTitle = if (isTagMode && !item.isUntaggedBucket) "# ${item.label}" else item.label
+    val summaryStats = "${formatDurationCompact(item.totalSeconds)} • ${item.sessionCount} • $pct%"
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1123,7 +1393,10 @@ private fun BreakdownProgressRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { triggerPreview(displayTitle, "$displayTitle\n$summaryStats", accent) },
+            )
             .testTag("breakdown_item_${item.key}"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -1169,18 +1442,28 @@ private fun BreakdownProgressRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SessionHistoryRow(
     session: SessionHistoryEntity,
     titleColor: Color,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
+    onEnterSelection: () -> Unit,
     onEdit: () -> Unit,
     onTagClick: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val isWork = session.type == IntervalType.WORK
-    val accentColor = if (isWork) titleColor else BreakEmerald
-    val statusColor = BreakEmerald
+    val isIdle = session.type == IntervalType.IDLE
+    val accentColor = when (session.type) {
+        IntervalType.WORK -> titleColor
+        IntervalType.BREAK -> BreakEmerald
+        IntervalType.IDLE -> IdleAmber
+    }
+    val statusColor = if (isIdle) IdleAmber else BreakEmerald
     val plannedEndMillis = session.resolvedPlannedEndTimeMillis()
 
     val dateTimeParts = remember(session.startTimeMillis, session.endTimeMillis, plannedEndMillis) {
@@ -1193,27 +1476,58 @@ private fun SessionHistoryRow(
             timeFmt.format(Date(plannedEndMillis)),
         )
     }
-    val dateTimeText = stringResource(
-        R.string.history_time_with_planned,
-        dateTimeParts[0],
-        dateTimeParts[1],
-        dateTimeParts[2],
-        dateTimeParts[3],
-    )
+    val dateTimeText = if (isIdle) {
+        stringResource(
+            R.string.history_time_plain,
+            dateTimeParts[0],
+            dateTimeParts[1],
+            dateTimeParts[2],
+        )
+    } else {
+        stringResource(
+            R.string.history_time_with_planned,
+            dateTimeParts[0],
+            dateTimeParts[1],
+            dateTimeParts[2],
+            dateTimeParts[3],
+        )
+    }
+
+    val cardContainerColor = if (isSelectionMode && isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardBorderColor = when {
+        isSelectionMode && isSelected -> MaterialTheme.colorScheme.primary
+        isWork -> accentColor.copy(alpha = 0.45f)
+        isIdle -> IdleAmber.copy(alpha = 0.35f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = cardContainerColor,
         ),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (isWork) accentColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+            width = if (isSelectionMode && isSelected) 2.dp else 1.dp,
+            color = cardBorderColor,
         ),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onEdit)
+            .combinedClickable(
+                onClick = {
+                    if (isSelectionMode) onToggleSelect() else onEdit()
+                },
+                onLongClick = {
+                    if (!isSelectionMode) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onEnterSelection()
+                    }
+                },
+            )
             .testTag("history_item_${session.id}"),
     ) {
         Row(
@@ -1251,15 +1565,35 @@ private fun SessionHistoryRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    val phaseLabel = when (session.type) {
+                        IntervalType.WORK -> stringResource(R.string.phase_work)
+                        IntervalType.BREAK -> stringResource(R.string.phase_break)
+                        IntervalType.IDLE -> stringResource(R.string.phase_idle)
+                    }
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = accentColor.copy(alpha = 0.16f),
+                        modifier = Modifier.longPressTextPreview(
+                            title = session.title,
+                            body = "$phaseLabel • $dateTimeText",
+                            accentColor = accentColor,
+                            enabled = !isSelectionMode,
+                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
+                        ),
                     ) {
                         Text(
-                            text = if (isWork) stringResource(R.string.phase_work) else stringResource(R.string.phase_break),
+                            text = phaseLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = accentColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (isWork) {
+                        SessionPurposeBadge(
+                            purpose = session.purpose,
+                            compact = true,
+                            enableLongPressPreview = !isSelectionMode,
+                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
                         )
                     }
                 }
@@ -1280,6 +1614,13 @@ private fun SessionHistoryRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.longPressTextPreview(
+                            title = session.title,
+                            body = session.description,
+                            accentColor = accentColor,
+                            enabled = !isSelectionMode,
+                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
+                        ),
                     )
                 }
 
@@ -1293,7 +1634,8 @@ private fun SessionHistoryRow(
                             TagChipBadge(
                                 text = tag,
                                 accent = accentColor,
-                                modifier = Modifier.clickable { onTagClick(tag) },
+                                enableLongPressPreview = !isSelectionMode,
+                                onClick = if (isSelectionMode) onToggleSelect else { { onTagClick(tag) } },
                             )
                         }
                     }
@@ -1306,20 +1648,35 @@ private fun SessionHistoryRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.history_planned_actual,
-                            formatDurationCompact(session.plannedDurationSec),
-                            formatDurationCompact(session.actualDurationSec),
-                        ),
+                        text = if (isIdle) {
+                            stringResource(
+                                R.string.history_idle_duration,
+                                formatDurationCompact(session.actualDurationSec),
+                            )
+                        } else {
+                            stringResource(
+                                R.string.history_planned_actual,
+                                formatDurationCompact(session.plannedDurationSec),
+                                formatDurationCompact(session.actualDurationSec),
+                            )
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val completedLabel = stringResource(R.string.status_completed)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = statusColor.copy(alpha = 0.16f),
+                        modifier = Modifier.longPressTextPreview(
+                            title = completedLabel,
+                            body = "${session.title} — $completedLabel\n$dateTimeText",
+                            accentColor = statusColor,
+                            enabled = !isSelectionMode,
+                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
+                        ),
                     ) {
                         Text(
-                            text = stringResource(R.string.status_completed),
+                            text = completedLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = statusColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1328,42 +1685,55 @@ private fun SessionHistoryRow(
                 }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = onEdit,
+            if (isSelectionMode) {
+                val selectCd = stringResource(R.string.cd_selection_checkbox, session.title)
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect() },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("edit_history_${session.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.cd_edit_session),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("delete_history_${session.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.delete),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        .semantics { contentDescription = selectCd }
+                        .testTag("session_select_checkbox_${session.id}"),
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("edit_history_${session.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.cd_edit_session),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("delete_history_${session.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.delete),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun EditHistorySessionDialog(
-    session: SessionHistoryEntity,
+    session: SessionHistoryEntity?,
     presets: List<PresetEntity>,
     allHistory: List<SessionHistoryEntity>,
+    activitySchedules: List<ActivityScheduleEntity>,
     tagHistory: List<TagHistoryEntity>,
     titleColors: List<TitleColorEntity>,
     titleColorMap: Map<String, Long>,
@@ -1371,34 +1741,71 @@ private fun EditHistorySessionDialog(
     onDismiss: () -> Unit,
     onSave: (SessionHistoryEntity, Long?) -> Unit,
 ) {
-    val initialStartText = remember(session.id, session.startTimeMillis) {
-        formatClockForEdit(session.startTimeMillis)
-    }
-    val initialEndText = remember(session.id, session.endTimeMillis) {
-        formatClockForEdit(session.endTimeMillis)
-    }
-    val initialPlannedMinutes = remember(session.id, session.plannedDurationSec) {
-        (session.plannedDurationSec / 60).coerceAtLeast(1).toString()
+    val isCreating = session == null
+    val dialogKey = session?.id ?: -1L
+    val creationNowMillis = remember(dialogKey) { System.currentTimeMillis() }
+    val todayStartMillis = remember(creationNowMillis) { startOfTodayMillis(creationNowMillis) }
+    val yesterdayStartMillis = remember(todayStartMillis) {
+        Calendar.getInstance().apply {
+            timeInMillis = todayStartMillis
+            add(Calendar.DAY_OF_YEAR, -1)
+        }.timeInMillis
     }
 
-    var title by remember(session.id) { mutableStateOf(session.title) }
-    var type by remember(session.id) { mutableStateOf(session.type) }
-    var startText by remember(session.id) { mutableStateOf(initialStartText) }
-    var endText by remember(session.id) { mutableStateOf(initialEndText) }
-    var plannedMinutesText by remember(session.id) { mutableStateOf(initialPlannedMinutes) }
-    var description by remember(session.id) { mutableStateOf(session.description) }
-    val tags = remember(session.id) { mutableStateListOf<String>().apply { addAll(session.tags) } }
+    val initialDateStartMillis = remember(dialogKey, session?.startTimeMillis, todayStartMillis) {
+        startOfTodayMillis(session?.startTimeMillis ?: todayStartMillis)
+    }
+    val initialStartText = remember(dialogKey, session?.startTimeMillis, creationNowMillis) {
+        if (session != null) {
+            formatClockForEdit(session.startTimeMillis)
+        } else {
+            val defaultEnd = creationNowMillis
+            val defaultStart = maxOf(todayStartMillis, defaultEnd - 15 * 60_000L)
+            formatHourMinuteFixed(defaultStart)
+        }
+    }
+    val initialEndText = remember(dialogKey, session?.endTimeMillis, creationNowMillis) {
+        if (session != null) {
+            formatClockForEdit(session.endTimeMillis)
+        } else {
+            val defaultEnd = maxOf(todayStartMillis + 60_000L, creationNowMillis)
+            formatHourMinuteFixed(defaultEnd)
+        }
+    }
+    val initialPlannedMinutes = remember(dialogKey, session?.plannedDurationSec) {
+        if (session != null) {
+            (session.plannedDurationSec / 60).coerceAtLeast(1).toString()
+        } else {
+            "15"
+        }
+    }
 
-    var titleEditedByUser by remember(session.id) { mutableStateOf(false) }
-    var autofillAppliedKey by remember(session.id) { mutableStateOf<String?>(null) }
-    var manuallyPickedColor by remember(session.id) { mutableStateOf(false) }
+    var selectedDateMillis by remember(dialogKey) { mutableLongStateOf(initialDateStartMillis) }
+    var showDatePicker by remember { mutableStateOf(false) }
 
-    val initialKey = remember(session.id, session.title) { TitleColorHelper.normalizeTitleKey(session.title) }
+    var title by remember(dialogKey) { mutableStateOf(session?.title ?: "") }
+    var type by remember(dialogKey) { mutableStateOf(session?.type ?: IntervalType.WORK) }
+    var purpose by remember(dialogKey) {
+        mutableStateOf<SessionPurpose?>(if (isCreating) null else session?.purpose)
+    }
+    var startText by remember(dialogKey) { mutableStateOf(initialStartText) }
+    var endText by remember(dialogKey) { mutableStateOf(initialEndText) }
+    var plannedMinutesText by remember(dialogKey) { mutableStateOf(initialPlannedMinutes) }
+    var description by remember(dialogKey) { mutableStateOf(session?.description ?: "") }
+    val tags = remember(dialogKey) { mutableStateListOf<String>().apply { addAll(session?.tags.orEmpty()) } }
+
+    var titleEditedByUser by remember(dialogKey) { mutableStateOf(false) }
+    var autofillAppliedKey by remember(dialogKey) { mutableStateOf<String?>(null) }
+    var manuallyPickedColor by remember(dialogKey) { mutableStateOf(false) }
+
+    val initialKey = remember(dialogKey, session?.title) {
+        TitleColorHelper.normalizeTitleKey(session?.title.orEmpty())
+    }
     val usedColors = remember(titleColors) { titleColors.map { it.colorArgb }.toSet() }
-    var selectedColorArgb by remember(session.id) {
+    var selectedColorArgb by remember(dialogKey) {
         mutableLongStateOf(
             titleColorMap[initialKey]
-                ?: TitleColorHelper.pickColorForNewTitle(session.title, usedColors)
+                ?: TitleColorHelper.pickColorForNewTitle(session?.title.orEmpty(), usedColors)
         )
     }
 
@@ -1410,12 +1817,13 @@ private fun EditHistorySessionDialog(
         }
     }
 
-    val suppressAutofill = (!titleEditedByUser && currentKey == initialKey) ||
+    val suppressAutofill = (!titleEditedByUser && !isCreating && currentKey == initialKey) ||
         autofillAppliedKey == currentKey
 
+    val dateChanged = selectedDateMillis != initialDateStartMillis
     val timeChanged = startText.trim() != initialStartText || endText.trim() != initialEndText
-    val parsedRange = remember(timeChanged, session.startTimeMillis, startText, endText) {
-        if (!timeChanged) {
+    val parsedRange = remember(isCreating, dateChanged, timeChanged, selectedDateMillis, session?.startTimeMillis, session?.endTimeMillis, startText, endText) {
+        if (!isCreating && !dateChanged && !timeChanged && session != null) {
             ParsedTimeRangeResult.Valid(
                 startMillis = session.startTimeMillis,
                 endMillis = session.endTimeMillis,
@@ -1423,27 +1831,334 @@ private fun EditHistorySessionDialog(
             )
         } else {
             parseSessionTimePairOnSameDay(
-                baseDateMillis = session.startTimeMillis,
+                baseDateMillis = selectedDateMillis,
                 startText = startText,
                 endText = endText,
             )
         }
     }
 
-    val maxPlannedMin = if (type == IntervalType.WORK) 180 else 90
+    val isDurationTooShort = parsedRange is ParsedTimeRangeResult.Valid &&
+        parsedRange.durationSeconds < TimerEngine.MIN_LOGGABLE_SESSION_SEC
+
+    val maxPlannedMin = when (type) {
+        IntervalType.WORK -> 180
+        IntervalType.BREAK -> 90
+        IntervalType.IDLE -> 720
+    }
     val parsedPlannedMin = plannedMinutesText.trim().toIntOrNull()?.takeIf { it in 1..maxPlannedMin }
 
     val defaultBreakTitle = stringResource(R.string.default_break_title)
     val defaultWorkTitle = stringResource(R.string.default_work_title)
+    val defaultIdleTitle = stringResource(R.string.default_idle_title)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.edit_history_session_title)) },
+    val enteredStartMinutesOfDay = remember(startText) { parseClockMinutesOfDay(startText) }
+    val enteredDurationMinutes = remember(parsedRange) {
+        (parsedRange as? ParsedTimeRangeResult.Valid)?.let { (it.durationSeconds / 60).coerceAtLeast(1) }
+    }
+
+    val basePastTemplates = remember(allHistory, presets, titleColorMap, activitySchedules, session?.id) {
+        TypicalActivityHelper.buildPastWorkTemplates(
+            history = allHistory,
+            presets = presets,
+            titleColorMap = titleColorMap,
+            schedules = activitySchedules,
+            excludedHistoryId = session?.id,
+        )
+    }
+    val rankedTemplates = remember(
+        basePastTemplates,
+        title,
+        enteredStartMinutesOfDay,
+        enteredDurationMinutes,
+    ) {
+        TypicalActivityHelper.rankTemplatesForManualEntry(
+            templates = basePastTemplates,
+            queryTitle = title,
+            enteredStartMinutesOfDay = enteredStartMinutesOfDay,
+            enteredDurationMinutes = enteredDurationMinutes,
+        )
+    }
+    var appliedTemplate by remember(dialogKey) { mutableStateOf<PastWorkTemplate?>(null) }
+
+    val idleOverlapPlan = remember(parsedRange, allHistory, session?.id, type) {
+        if (parsedRange is ParsedTimeRangeResult.Valid && type != IntervalType.IDLE) {
+            TypicalActivityHelper.computeIdleReconciliationPlan(
+                manualStartMillis = parsedRange.startMillis,
+                manualEndMillis = parsedRange.endMillis,
+                existingSessions = allHistory,
+                excludedSessionId = session?.id?.takeIf { it > 0L },
+            )
+        } else {
+            null
+        }
+    }
+
+    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+
+    FullTextPreviewHost {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                Text(
+                    if (isCreating) stringResource(R.string.history_add_manual_title)
+                    else stringResource(R.string.edit_history_session_title),
+                )
+            },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                if (rankedTemplates.isNotEmpty()) {
+                    val hasSmartMatch = rankedTemplates.any {
+                        it.matchedByTime || it.matchedByTitle || it.matchedByDuration
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (session?.type == IntervalType.IDLE || type == IntervalType.IDLE) {
+                            IdleAmber.copy(alpha = 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (session?.type == IntervalType.IDLE || type == IntervalType.IDLE) {
+                                IdleAmber.copy(alpha = 0.45f)
+                            } else if (hasSmartMatch) {
+                                WorkIndigo.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("history_past_templates_card"),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = WorkIndigo,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (hasSmartMatch) {
+                                            stringResource(R.string.history_smart_templates_title)
+                                        } else {
+                                            stringResource(R.string.history_apply_past_template)
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                items(rankedTemplates, key = { it.template.normalizedTitle }) { ranked ->
+                                    val tpl = ranked.template
+                                    val dotColor = tpl.colorArgb?.let { Color(it) } ?: WorkIndigo
+                                    val selected = appliedTemplate?.normalizedTitle == tpl.normalizedTitle
+                                    val usualTime = tpl.formattedUsualTime()
+                                    val chipLabel = buildString {
+                                        append(tpl.title)
+                                        append(" • ")
+                                        append(formatDurationCompact(tpl.typicalDurationSec))
+                                        if (usualTime != null) {
+                                            append(" • ")
+                                            append(usualTime)
+                                        }
+                                    }
+                                    val triggerPreview = rememberFullTextPreviewTrigger()
+                                    val templateDetails = buildString {
+                                        append(formatDurationCompact(tpl.typicalDurationSec))
+                                        if (usualTime != null) {
+                                            append(" • ")
+                                            append(usualTime)
+                                        }
+                                        if (tpl.description.isNotBlank()) {
+                                            append("\n\n")
+                                            append(tpl.description)
+                                        }
+                                        if (tpl.tags.isNotEmpty()) {
+                                            append("\n\n")
+                                            append(tpl.tags.joinToString(", ") { "#$it" })
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (selected) {
+                                            dotColor.copy(alpha = 0.16f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) dotColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                                        ),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .combinedClickable(
+                                                onClick = {
+                                                    type = IntervalType.WORK
+                                                    purpose = tpl.purpose
+                                                    title = tpl.title
+                                                    description = tpl.description
+                                                    tags.clear()
+                                                    tags.addAll(tpl.tags)
+                                                    tpl.colorArgb?.let {
+                                                        selectedColorArgb = it
+                                                        manuallyPickedColor = false
+                                                    }
+                                                    plannedMinutesText = tpl.avgActualMinutes.toString()
+                                                    autofillAppliedKey = TitleColorHelper.normalizeTitleKey(tpl.title)
+                                                    appliedTemplate = tpl
+                                                    if (isCreating && parsedRange is ParsedTimeRangeResult.Valid) {
+                                                        val maxEndOfDay = selectedDateMillis + 23L * 3600_000L + 59L * 60_000L
+                                                        val suggestedEnd = (parsedRange.startMillis + tpl.typicalDurationSec * 1000L)
+                                                            .coerceAtMost(maxEndOfDay)
+                                                        if (suggestedEnd > parsedRange.startMillis) {
+                                                            endText = formatHourMinuteFixed(suggestedEnd)
+                                                        }
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    triggerPreview(tpl.title, templateDetails, dotColor)
+                                                },
+                                            )
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("past_template_chip_${tpl.normalizedTitle}"),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor),
+                                            )
+                                            Text(
+                                                text = chipLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 220.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val topRanked = rankedTemplates.firstOrNull()
+                            if (topRanked != null && (topRanked.matchedByTime || topRanked.matchedByTitle || topRanked.matchedByDuration)) {
+                                val reasonText = when {
+                                    topRanked.matchedByTime && topRanked.template.formattedUsualTime() != null ->
+                                        stringResource(
+                                            R.string.history_template_match_time,
+                                            topRanked.template.title,
+                                            topRanked.template.formattedUsualTime()!!,
+                                        )
+                                    topRanked.matchedByTitle ->
+                                        stringResource(R.string.history_template_match_title, topRanked.template.title)
+                                    else ->
+                                        stringResource(
+                                            R.string.history_template_match_duration,
+                                            topRanked.template.title,
+                                            topRanked.template.avgActualMinutes,
+                                        )
+                                }
+                                Text(
+                                    text = reasonText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = WorkIndigo,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            appliedTemplate?.let { chosen ->
+                                val currentRange = parsedRange
+                                if (currentRange is ParsedTimeRangeResult.Valid) {
+                                    AssistChip(
+                                        onClick = {
+                                            val maxEndOfDay = selectedDateMillis + 23L * 3600_000L + 59L * 60_000L
+                                            val targetEnd = (currentRange.startMillis + chosen.typicalDurationSec * 1000L)
+                                                .coerceAtMost(maxEndOfDay)
+                                            if (targetEnd > currentRange.startMillis) {
+                                                endText = formatClockForEdit(targetEnd)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.history_apply_template_duration,
+                                                    formatDurationCompact(chosen.typicalDurationSec),
+                                                )
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("apply_template_duration_button"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Date Selector (Today / Yesterday / Calendar Picker)
+                Text(
+                    text = stringResource(R.string.history_date_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "date_today") {
+                        FilterChip(
+                            selected = selectedDateMillis == todayStartMillis,
+                            onClick = { selectedDateMillis = todayStartMillis },
+                            label = { Text(stringResource(R.string.filter_today)) },
+                            modifier = Modifier.testTag("manual_date_today"),
+                        )
+                    }
+                    item(key = "date_yesterday") {
+                        FilterChip(
+                            selected = selectedDateMillis == yesterdayStartMillis,
+                            onClick = { selectedDateMillis = yesterdayStartMillis },
+                            label = { Text(stringResource(R.string.history_date_yesterday)) },
+                            modifier = Modifier.testTag("manual_date_yesterday"),
+                        )
+                    }
+                    item(key = "date_calendar") {
+                        val isCustomDate = selectedDateMillis != todayStartMillis && selectedDateMillis != yesterdayStartMillis
+                        FilterChip(
+                            selected = isCustomDate,
+                            onClick = { showDatePicker = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarToday,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
+                            label = { Text(dateFormatter.format(Date(selectedDateMillis))) },
+                            modifier = Modifier.testTag("manual_date_calendar"),
+                        )
+                    }
+                }
+
                 if (type == IntervalType.WORK) {
                     TitleFieldWithSuggestionsAndAutofill(
                         title = title,
@@ -1456,10 +2171,11 @@ private fun EditHistorySessionDialog(
                         presets = presets,
                         history = allHistory,
                         titleColorMap = titleColorMap,
-                        excludedHistoryId = session.id,
+                        excludedHistoryId = session?.id,
                         suppressAutofillPrompt = suppressAutofill,
                         onApplyAutofill = { match ->
                             title = match.title
+                            purpose = match.purpose
                             plannedMinutesText = match.workMinutes.toString()
                             description = match.description
                             tags.clear()
@@ -1479,7 +2195,7 @@ private fun EditHistorySessionDialog(
                         titleColors = titleColors,
                         presets = presets,
                         history = allHistory,
-                        excludedHistoryId = session.id,
+                        excludedHistoryId = session?.id,
                         onSelectColor = { chosen ->
                             selectedColorArgb = chosen
                             manuallyPickedColor = true
@@ -1491,6 +2207,13 @@ private fun EditHistorySessionDialog(
                         onValueChange = { title = it },
                         label = { Text(stringResource(R.string.session_title_label)) },
                         singleLine = true,
+                        trailingIcon = {
+                            ClearFieldTrailingIcon(
+                                text = title,
+                                onClear = { title = "" },
+                                testTag = "edit_session_title_input_clear",
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("edit_session_title_input"),
@@ -1515,6 +2238,20 @@ private fun EditHistorySessionDialog(
                         label = { Text(stringResource(R.string.phase_break)) },
                         modifier = Modifier.testTag("edit_session_type_break"),
                     )
+                    if (!isCreating) {
+                        FilterChip(
+                            selected = type == IntervalType.IDLE,
+                            onClick = { type = IntervalType.IDLE },
+                            label = { Text(stringResource(R.string.phase_idle)) },
+                            modifier = Modifier.testTag("edit_session_type_idle"),
+                        )
+                    }
+                }
+                if (type == IntervalType.WORK) {
+                    SessionPurposeSelector(
+                        selectedPurpose = purpose,
+                        onSelect = { purpose = it },
+                    )
                 }
 
                 Row(
@@ -1529,6 +2266,13 @@ private fun EditHistorySessionDialog(
                         isError = parsedRange is ParsedTimeRangeResult.InvalidFormat && !parsedRange.isEndField ||
                             parsedRange is ParsedTimeRangeResult.EndBeforeOrEqualStart,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        trailingIcon = {
+                            ClearFieldTrailingIcon(
+                                text = startText,
+                                onClear = { startText = "" },
+                                testTag = "edit_session_start_clear",
+                            )
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("edit_session_start_input"),
@@ -1539,8 +2283,16 @@ private fun EditHistorySessionDialog(
                         label = { Text(stringResource(R.string.session_end_time_label)) },
                         singleLine = true,
                         isError = parsedRange is ParsedTimeRangeResult.InvalidFormat && parsedRange.isEndField ||
-                            parsedRange is ParsedTimeRangeResult.EndBeforeOrEqualStart,
+                            parsedRange is ParsedTimeRangeResult.EndBeforeOrEqualStart ||
+                            isDurationTooShort,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        trailingIcon = {
+                            ClearFieldTrailingIcon(
+                                text = endText,
+                                onClear = { endText = "" },
+                                testTag = "edit_session_end_clear",
+                            )
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("edit_session_end_input"),
@@ -1554,6 +2306,13 @@ private fun EditHistorySessionDialog(
                     singleLine = true,
                     isError = parsedPlannedMin == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    trailingIcon = {
+                        ClearFieldTrailingIcon(
+                            text = plannedMinutesText,
+                            onClear = { plannedMinutesText = "" },
+                            testTag = "edit_session_planned_clear",
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_session_planned_input"),
@@ -1561,34 +2320,42 @@ private fun EditHistorySessionDialog(
 
                 when (parsedRange) {
                     is ParsedTimeRangeResult.Valid -> {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                        if (isDurationTooShort) {
                             Text(
-                                text = stringResource(
-                                    R.string.session_computed_duration,
-                                    formatDurationCompact(parsedRange.durationSeconds),
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = MonoFontFamily,
-                                color = WorkIndigo,
-                                modifier = Modifier.testTag("edit_session_computed_duration"),
+                                text = stringResource(R.string.history_min_one_minute_error),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
                             )
-                            if (parsedPlannedMin != null) {
-                                val plannedEndPreview = formatClockForEdit(
-                                    parsedRange.startMillis + parsedPlannedMin * 60_000L
-                                )
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
                                 Text(
                                     text = stringResource(
-                                        R.string.session_planned_end_preview,
-                                        plannedEndPreview,
+                                        R.string.session_computed_duration,
+                                        formatDurationCompact(parsedRange.durationSeconds),
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontFamily = MonoFontFamily,
-                                    color = BreakEmerald,
-                                    modifier = Modifier.testTag("edit_session_planned_end_preview"),
+                                    color = WorkIndigo,
+                                    modifier = Modifier.testTag("edit_session_computed_duration"),
                                 )
+                                if (parsedPlannedMin != null) {
+                                    val plannedEndPreview = formatClockForEdit(
+                                        parsedRange.startMillis + parsedPlannedMin * 60_000L
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.session_planned_end_preview,
+                                            plannedEndPreview,
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontFamily = MonoFontFamily,
+                                        color = BreakEmerald,
+                                        modifier = Modifier.testTag("edit_session_planned_end_preview"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1608,6 +2375,38 @@ private fun EditHistorySessionDialog(
                     }
                 }
 
+                if (idleOverlapPlan != null && idleOverlapPlan.hasOverlap && !isDurationTooShort) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = IdleAmber.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, IdleAmber.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("idle_reconciliation_preview"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = IdleAmber,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.manual_idle_trim_notice,
+                                    formatDurationCompact(idleOverlapPlan.trimmedSeconds),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+
                 if (parsedPlannedMin == null) {
                     Text(
                         text = stringResource(R.string.session_planned_minutes_error, maxPlannedMin),
@@ -1624,6 +2423,13 @@ private fun EditHistorySessionDialog(
                         placeholder = { Text(stringResource(R.string.session_description_hint)) },
                         minLines = 2,
                         maxLines = 4,
+                        trailingIcon = {
+                            ClearFieldTrailingIcon(
+                                text = description,
+                                onClear = { description = "" },
+                                testTag = "edit_session_description_clear",
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("edit_session_description_input"),
@@ -1639,20 +2445,44 @@ private fun EditHistorySessionDialog(
         },
         confirmButton = {
             FilledTonalButton(
-                enabled = parsedRange is ParsedTimeRangeResult.Valid && parsedPlannedMin != null,
+                enabled = parsedRange is ParsedTimeRangeResult.Valid &&
+                    !isDurationTooShort &&
+                    parsedPlannedMin != null &&
+                    (type != IntervalType.WORK || purpose != null),
                 onClick = {
                     val valid = parsedRange as? ParsedTimeRangeResult.Valid ?: return@FilledTonalButton
                     val plannedMin = parsedPlannedMin ?: return@FilledTonalButton
+                    val resolvedPurpose = if (type == IntervalType.WORK) {
+                        purpose ?: return@FilledTonalButton
+                    } else {
+                        SessionPurpose.RESTFUL
+                    }
                     val plannedSec = plannedMin * 60
                     val plannedEndMillis = valid.startMillis + plannedSec * 1000L
-                    val fallbackTitle = if (type == IntervalType.WORK) defaultWorkTitle else defaultBreakTitle
+                    val fallbackTitle = when (type) {
+                        IntervalType.WORK -> defaultWorkTitle
+                        IntervalType.BREAK -> defaultBreakTitle
+                        IntervalType.IDLE -> defaultIdleTitle
+                    }
                     val cleanedTitle = title.trim().ifEmpty { fallbackTitle }
-                    val finalDescription = if (type == IntervalType.WORK) description.trim() else ""
+                    val finalDescription = if (type == IntervalType.BREAK) "" else description.trim()
                     val finalTags = if (type == IntervalType.WORK) tags.toList() else emptyList()
+                    val baseEntity = session ?: SessionHistoryEntity(
+                        id = 0L,
+                        title = cleanedTitle,
+                        type = type,
+                        purpose = resolvedPurpose,
+                        plannedDurationSec = plannedSec,
+                        actualDurationSec = valid.durationSeconds,
+                        startTimeMillis = valid.startMillis,
+                        endTimeMillis = valid.endMillis,
+                        status = SessionStatus.COMPLETED,
+                    )
                     onSave(
-                        session.copy(
+                        baseEntity.copy(
                             title = cleanedTitle,
                             type = type,
+                            purpose = resolvedPurpose,
                             status = SessionStatus.COMPLETED,
                             startTimeMillis = valid.startMillis,
                             endTimeMillis = valid.endMillis,
@@ -1676,6 +2506,85 @@ private fun EditHistorySessionDialog(
             }
         },
     )
+
+    if (showDatePicker) {
+        val maxUtcMillis = remember(todayStartMillis) { localDayToUtcMidnight(todayStartMillis) }
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = localDayToUtcMidnight(selectedDateMillis),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis <= maxUtcMillis
+                }
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { pickedUtc ->
+                            selectedDateMillis = utcMidnightToLocalDay(pickedUtc)
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+    }
+}
+
+private fun parseClockMinutesOfDay(raw: String): Int? {
+    val parts = parseClockParts(raw) ?: return null
+    return parts.first * 60 + parts.second
+}
+
+private fun formatHourMinuteFixed(millis: Long): String {
+    val cal = Calendar.getInstance().apply { timeInMillis = millis }
+    return String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+}
+
+private fun localDayToUtcMidnight(localMillis: Long): Long {
+    val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+    val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(
+            localCal.get(Calendar.YEAR),
+            localCal.get(Calendar.MONTH),
+            localCal.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0,
+        )
+    }
+    return utcCal.timeInMillis
+}
+
+private fun utcMidnightToLocalDay(utcMillis: Long): Long {
+    val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = utcMillis
+    }
+    val localCal = Calendar.getInstance().apply {
+        clear()
+        set(
+            utcCal.get(Calendar.YEAR),
+            utcCal.get(Calendar.MONTH),
+            utcCal.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0,
+        )
+    }
+    return localCal.timeInMillis
 }
 
 private fun startOfTodayMillis(nowMillis: Long = System.currentTimeMillis()): Long {

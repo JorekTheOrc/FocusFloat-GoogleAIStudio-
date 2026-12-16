@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.PowerManager
 import com.example.data.model.SoundSourceType
 import com.example.data.repository.AppSettings
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ class SoundAlertManager(private val context: Context) {
         settings: AppSettings,
         crescendoDurationMs: Long = 18_000L,
         autoTimeoutMs: Long = 45_000L,
+        manualDismiss: Boolean = false,
     ) {
         stop()
 
@@ -49,13 +51,17 @@ class SoundAlertManager(private val context: Context) {
                 val totalSteps = (crescendoDurationMs / stepMs).coerceAtLeast(1L)
                 var elapsedMs = 0L
 
-                while (isActive && elapsedMs < autoTimeoutMs) {
+                while (isActive && (manualDismiss || elapsedMs < autoTimeoutMs)) {
                     val progress = (elapsedMs.toFloat() / (totalSteps * stepMs)).coerceIn(0f, 1f)
                     // Smooth ease-in curve so volume rises gently at first and reaches full volume cleanly
                     val volume = (0.02f + 0.98f * (progress * progress)).coerceIn(0.02f, 1f)
                     runCatching { player.setVolume(volume, volume) }
-                    delay(stepMs)
-                    elapsedMs += stepMs
+                    if (manualDismiss && progress >= 1f) {
+                        delay(500L)
+                    } else {
+                        delay(stepMs)
+                        elapsedMs += stepMs
+                    }
                 }
             } finally {
                 stopInternal()
@@ -86,6 +92,7 @@ class SoundAlertManager(private val context: Context) {
     private fun createPlayer(uri: Uri): MediaPlayer? {
         return runCatching {
             MediaPlayer().apply {
+                setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)

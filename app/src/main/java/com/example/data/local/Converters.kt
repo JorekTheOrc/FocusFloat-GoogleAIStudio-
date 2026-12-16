@@ -2,7 +2,10 @@ package com.example.data.local
 
 import androidx.room.TypeConverter
 import com.example.data.model.IntervalType
+import com.example.data.model.ScheduleRepeatType
+import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
+import com.example.data.model.SessionTimingMode
 
 object TagCodec {
     fun encode(tags: List<String>): String {
@@ -54,6 +57,27 @@ class Converters {
     @TypeConverter
     fun toSessionStatus(value: String): SessionStatus =
         runCatching { SessionStatus.valueOf(value) }.getOrDefault(SessionStatus.INTERRUPTED)
+
+    @TypeConverter
+    fun fromSessionPurpose(value: SessionPurpose): String = value.name
+
+    @TypeConverter
+    fun toSessionPurpose(value: String): SessionPurpose =
+        runCatching { SessionPurpose.valueOf(value) }.getOrDefault(SessionPurpose.PRODUCTIVE)
+
+    @TypeConverter
+    fun fromSessionTimingMode(value: SessionTimingMode): String = value.name
+
+    @TypeConverter
+    fun toSessionTimingMode(value: String): SessionTimingMode =
+        runCatching { SessionTimingMode.valueOf(value) }.getOrDefault(SessionTimingMode.TIMER)
+
+    @TypeConverter
+    fun fromScheduleRepeatType(value: ScheduleRepeatType): String = value.name
+
+    @TypeConverter
+    fun toScheduleRepeatType(value: String): ScheduleRepeatType =
+        runCatching { ScheduleRepeatType.valueOf(value) }.getOrDefault(ScheduleRepeatType.ONCE)
 
     @TypeConverter
     fun fromTagList(tags: List<String>): String = TagCodec.encode(tags)

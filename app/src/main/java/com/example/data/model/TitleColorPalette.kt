@@ -12,9 +12,11 @@ data class TitleAutofillTemplate(
     val title: String,
     val workMinutes: Int,
     val breakMinutes: Int?,
+    val breakEnabled: Boolean? = null,
     val breakTitle: String?,
     val description: String,
     val tags: List<String>,
+    val purpose: SessionPurpose = SessionPurpose.PRODUCTIVE,
     val colorArgb: Long?,
     val sourceIsPreset: Boolean,
 )
@@ -163,6 +165,7 @@ object TitleColorHelper {
                         matchingPreset.workMinutes
                     },
                     breakMinutes = matchingPreset.breakMinutes,
+                    breakEnabled = matchingPreset.breakEnabled,
                     breakTitle = matchingPreset.breakTitle,
                     description = if (useSessionPrimary && matchingSession.description.isNotBlank()) {
                         matchingSession.description
@@ -174,6 +177,7 @@ object TitleColorHelper {
                     } else {
                         matchingPreset.tags
                     },
+                    purpose = if (useSessionPrimary) matchingSession.purpose else matchingPreset.purpose,
                     colorArgb = sharedColor,
                     sourceIsPreset = !useSessionPrimary,
                 )
@@ -182,9 +186,11 @@ object TitleColorHelper {
                 title = matchingPreset.title,
                 workMinutes = matchingPreset.workMinutes,
                 breakMinutes = matchingPreset.breakMinutes,
+                breakEnabled = matchingPreset.breakEnabled,
                 breakTitle = matchingPreset.breakTitle,
                 description = matchingPreset.description,
                 tags = matchingPreset.tags,
+                purpose = matchingPreset.purpose,
                 colorArgb = sharedColor,
                 sourceIsPreset = true,
             )
@@ -194,9 +200,11 @@ object TitleColorHelper {
                     title = s.title,
                     workMinutes = (s.plannedDurationSec / 60).coerceIn(1, 180),
                     breakMinutes = null,
+                    breakEnabled = false,
                     breakTitle = null,
                     description = s.description,
                     tags = s.tags,
+                    purpose = s.purpose,
                     colorArgb = sharedColor,
                     sourceIsPreset = false,
                 )

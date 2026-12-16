@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_timer">Таймер</string>
     <string name="nav_presets">Пресеты</string>
+    <string name="nav_calendar">Календарь</string>
     <string name="nav_history">История</string>
     <string name="nav_settings">Настройки</string>
 
@@ -86,8 +87,8 @@
     <!-- History Screen -->
     <string name="history_title">История сессий</string>
     <string name="history_clear">Очистить</string>
-    <string name="history_clear_confirm_title">Очистить журнал истории?</string>
-    <string name="history_clear_confirm_msg">Все сохранённые записи о рабочих интервалах и перерывах будут удалены.</string>
+    <string name="history_clear_confirm_title">Переместить историю в Корзину?</string>
+    <string name="history_clear_confirm_msg">Все записи истории будут перемещены в Корзину — при необходимости их можно будет восстановить.</string>
     <string name="filter_today">Сегодня</string>
     <string name="filter_week">Неделя</string>
     <string name="filter_all">Всё время</string>
@@ -213,4 +214,209 @@
     <string name="title_color_pick_three">3 свободных цвета на выбор:</string>
     <string name="cd_refresh_free_colors">Подобрать ещё 3 свободных цвета</string>
     <string name="cd_select_color">Выбрать цвет</string>
+
+    <!-- Idle Tracking -->
+    <string name="phase_idle">Простой</string>
+    <string name="filter_type_idle">Простой</string>
+    <string name="default_idle_title">Простой</string>
+    <string name="idle_pause_note">Пауза внутри сессии: %s</string>
+    <string name="history_idle_value">Простой: %s</string>
+    <string name="history_live_idle">Текущий простой: %s</string>
+
+    <!-- Clear Field & Optional Break -->
+    <string name="cd_clear_field">Очистить поле</string>
+    <string name="no_break_short">Без перерыва</string>
+    <string name="session_break_enabled_label">Перерыв после работы</string>
+
+    <!-- History Idle Display & Past Templates -->
+    <string name="history_time_plain">%1$s • %2$s – %3$s</string>
+    <string name="history_idle_duration">Время простоя: %s</string>
+    <string name="history_apply_past_template">Применить шаблон прошлой сессии</string>
+    <string name="history_apply_template_duration">Подставить длительность: %s</string>
+
+    <!-- Settings Quick Jump & Typical Activities -->
+    <string name="settings_jump_overlay">Оверлей</string>
+    <string name="settings_jump_transitions">Переходы</string>
+    <string name="settings_jump_sound">Звук</string>
+    <string name="settings_jump_activities">Активности</string>
+    <string name="settings_jump_backup">Копия</string>
+    <string name="settings_jump_permissions">Права</string>
+    <string name="settings_section_activities">Типичные активности</string>
+    <string name="settings_track_activities">Отслеживать типичные активности</string>
+    <string name="settings_track_activities_desc">Предлагать регулярные дела ближе к их времени или без привязки ко времени и настраивать напоминания</string>
+    <string name="settings_activity_snooze_label">Отложить напоминание по умолчанию</string>
+    <string name="settings_activity_list_header">Регулярные и запланированные активности</string>
+    <string name="settings_activity_no_detected">Завершите одну и ту же задачу минимум дважды, чтобы она появилась для планирования.</string>
+    <string name="settings_activity_time_set">Запланировано: %s</string>
+    <string name="settings_activity_time_auto">Обычно в %s (авто)</string>
+    <string name="settings_activity_time_unset">Сессий: %d • Время не задано</string>
+
+    <!-- Typical Activity Banner, Dialog & Notifications -->
+    <string name="notif_channel_activity_name">Напоминания об активностях</string>
+    <string name="notif_channel_activity_desc">Уведомления о регулярных и запланированных задачах</string>
+    <string name="activity_notif_title">Пора заняться: «%s»</string>
+    <string name="activity_notif_body">Обычная длительность: %d мин</string>
+    <string name="activity_action_start">Начать</string>
+    <string name="activity_action_snooze_short">Позже (%dм)</string>
+    <string name="activity_action_dismiss_today">Не сегодня</string>
+    <string name="activity_action_set_time">Настроить время</string>
+    <string name="activity_banner_due_title">Обычное время: %s</string>
+    <string name="activity_banner_due_time">~%1$d мин • Около %2$s</string>
+    <string name="activity_banner_flexible_title">Регулярная активность: %s</string>
+    <string name="activity_banner_flexible_desc">Обычно %d мин • Можно задать время или запустить сейчас</string>
+    <string name="activity_schedule_dialog_title">Время: %s</string>
+    <string name="activity_schedule_time_hint">Выберите желаемое время ежедневного напоминания или отложите предложение.</string>
+    <string name="activity_snooze_custom_label">Или отложить напоминание</string>
+    <string name="activity_snooze_for">Отложить на %d мин</string>
+    <string name="activity_clear_schedule">Сбросить время</string>
+
+    <!-- Manual History Entry & Smart Template Matching -->
+    <string name="history_add_manual">Добавить</string>
+    <string name="history_add_manual_title">Добавить сессию вручную</string>
+    <string name="history_date_label">Дата</string>
+    <string name="history_date_yesterday">Вчера</string>
+    <string name="history_smart_templates_title">Подходящие шаблоны</string>
+    <string name="history_template_match_time">Обычно около %2$s: «%1$s»</string>
+    <string name="history_template_match_title">Похоже по названию: «%s»</string>
+    <string name="history_template_match_duration">Похоже по времени (~%2$d мин): «%1$s»</string>
+    <string name="history_min_one_minute_error">Минимальная длительность сессии — 1 минута</string>
+    <string name="manual_idle_trim_notice">Пересекающийся «Простой» (%s) будет автоматически обрезан.</string>
+
+    <!-- Daily Focus Goal Tracker -->
+    <string name="daily_goal_title">Цель дня</string>
+    <string name="daily_goal_reached_badge">Цель выполнена!</string>
+    <string name="daily_goal_remaining">Осталось %s</string>
+    <string name="daily_goal_bonus">+%s сверх цели</string>
+    <string name="daily_goal_live_badge">Идёт</string>
+    <string name="daily_goal_dialog_title">Дневная цель фокуса</string>
+    <string name="daily_goal_dialog_hint">Выберите готовый пресет или задайте своё время (от 15 мин до 12 ч).</string>
+    <string name="daily_goal_presets_label">Быстрые пресеты</string>
+    <string name="daily_goal_custom_hours">Часы</string>
+    <string name="daily_goal_custom_minutes">Минуты</string>
+    <string name="daily_goal_selected_preview">Цель: %1$s • Сегодня: %2$s (%3$d%%)</string>
+    <string name="daily_goal_validation_error">Укажите цель от 15 минут до 12 часов</string>
+    <string name="daily_goal_duration_hm">%1$dч %2$dм</string>
+    <string name="daily_goal_duration_h">%dч</string>
+    <string name="daily_goal_duration_m">%dм</string>
+    <string name="daily_goal_duration_ms">%1$dм %2$02dс</string>
+    <string name="daily_goal_duration_hms">%1$dч %2$02dм %3$02dс</string>
+    <string name="settings_jump_goal">Цель</string>
+    <string name="settings_section_daily_goal">Дневная цель фокуса</string>
+    <string name="settings_daily_goal_desc">Синхронизировано с виджетом цели на главном экране</string>
+    <string name="settings_daily_goal_custom_btn">Своё время…</string>
+
+    <!-- Session Purpose Classification & Composite Daily Goal -->
+    <string name="purpose_section_label">Назначение сессии</string>
+    <string name="purpose_productive">Полезная</string>
+    <string name="purpose_restful">Отдыхающая</string>
+    <string name="purpose_productive_hint">Засчитывается в цель дня</string>
+    <string name="purpose_restful_hint">Не влияет на цель дня</string>
+    <string name="purpose_selection_required">Выберите тип: Полезная или Отдыхающая</string>
+    <string name="daily_goal_tasks_ratio">%1$d/%2$d задач</string>
+    <string name="daily_goal_plan_hint">Ежедневный план полезных задач повторяется каждый день, прогресс сбрасывается в 00:00. Отдыхающие не учитываются.</string>
+    <string name="daily_goal_plan_empty">Список задач пока пуст. Добавьте полезные задачи ниже или задайте общую норму дня.</string>
+    <string name="daily_goal_add_from_useful">Добавить из полезных пресетов и истории</string>
+    <string name="daily_goal_custom_task_label">Новая полезная задача</string>
+    <string name="daily_goal_add_task_btn">Добавить</string>
+    <string name="daily_goal_task_min_label">Мин</string>
+    <string name="daily_goal_no_useful_candidates">Полезных пресетов пока нет — добавьте задачу вручную выше.</string>
+    <string name="daily_goal_fallback_section">Общая норма дня (если список задач пуст)</string>
+    <string name="daily_goal_plan_total_label">План: %1$s (задач: %2$d)</string>
+    <string name="daily_goal_clear_plan_btn">Очистить список</string>
+    <string name="daily_goal_task_validation_error">Укажите от 1 до 720 минут для каждой задачи</string>
+    <string name="settings_daily_goal_plan_summary">План дня: задач — %1$d (%2$s)</string>
+    <string name="settings_daily_goal_edit_plan_btn">Настроить план дня…</string>
+    <string name="daily_goal_restful_excluded_note">Отдыхающие сессии не засчитываются в цель дня</string>
+    <string name="cd_remove_goal_task">Убрать задачу из плана</string>
+
+    <!-- Delete Confirmation & Trash -->
+    <string name="delete_session_confirm_title">Удалить сессию?</string>
+    <string name="delete_session_confirm_msg">Переместить «%1$s» (%2$s) в Корзину? Вы сможете восстановить запись в любой момент.</string>
+    <string name="delete_preset_confirm_title">Удалить пресет?</string>
+    <string name="delete_preset_confirm_msg">Переместить пресет «%s» в Корзину? Его можно будет восстановить позже.</string>
+    <string name="move_to_trash_action">В корзину</string>
+    <string name="trash_button_label">Корзина</string>
+    <string name="trash_button_count">Корзина (%d)</string>
+    <string name="trash_sessions_title">Корзина истории</string>
+    <string name="trash_presets_title">Корзина пресетов</string>
+    <string name="trash_sessions_empty">Корзина пуста. Удалённые сессии хранятся здесь до ручной очистки.</string>
+    <string name="trash_presets_empty">Корзина пуста. Удалённые пресеты хранятся здесь до ручной очистки.</string>
+    <string name="trash_deleted_at">Удалено: %s</string>
+    <string name="trash_restore">Восстановить</string>
+    <string name="trash_delete_forever">Удалить навсегда</string>
+    <string name="trash_empty_all">Очистить корзину</string>
+    <string name="trash_empty_confirm_title">Очистить корзину навсегда?</string>
+    <string name="trash_empty_sessions_confirm_msg">Все записи в корзине (%d) будут удалены безвозвратно.</string>
+    <string name="trash_empty_presets_confirm_msg">Все пресеты в корзине (%d) будут удалены безвозвратно.</string>
+    <string name="trash_delete_forever_confirm_title">Удалить навсегда?</string>
+    <string name="trash_delete_forever_confirm_msg">«%s» будет удалено безвозвратно без возможности восстановления.</string>
+    <string name="close">Закрыть</string>
+
+    <!-- Multi-Select Deletion & Full-Text Preview -->
+    <string name="selected_count">Выбрано: %d</string>
+    <string name="select_all">Выбрать все</string>
+    <string name="deselect_all">Снять выбор</string>
+    <string name="delete_selected">Удалить</string>
+    <string name="delete_selected_presets_confirm_title">Удалить пресеты (%d)?</string>
+    <string name="delete_selected_presets_confirm_msg">Переместить выбранные пресеты (%d) в Корзину? При необходимости их можно будет восстановить позже.</string>
+    <string name="delete_selected_sessions_confirm_title">Удалить сессии (%d)?</string>
+    <string name="delete_selected_sessions_confirm_msg">Переместить выбранные сессии (%d) в Корзину? При необходимости их можно будет восстановить позже.</string>
+    <string name="purpose_productive_full_desc">Засчитывается в цель дня. Выбирайте «Полезная» для работы, учёбы, чтения, программирования и любых важных дел, которые приближают дневную цель фокуса.</string>
+    <string name="purpose_restful_full_desc">Не влияет на цель дня. Выбирайте «Отдыхающая» для игр, сериалов, отдыха и досуга, чтобы учитывать потраченное время в истории без искажения продуктивной статистики.</string>
+    <string name="preset_recent_not_deletable_hint">Из истории (не сохранённый пресет)</string>
+    <string name="preset_quick_actions_preview">Полное описание</string>
+    <string name="session_context_no_desc">Описание не указано</string>
+    <string name="session_tags_label">Теги: %s</string>
+    <string name="cd_selection_checkbox">Выбрать %s</string>
+
+    <!-- Stopwatch Mode & Target Alert -->
+    <string name="mode_timer">Таймер</string>
+    <string name="mode_stopwatch">Секундомер</string>
+    <string name="stopwatch_target_label">Цель сигнала</string>
+    <string name="stopwatch_target_chip">Сигнал: %s</string>
+    <string name="stopwatch_no_target">Без сигнала по времени</string>
+    <string name="stopwatch_target_reached_badge">Цель %s достигнута</string>
+    <string name="stopwatch_target_dialog_title">Сигнал секундомера</string>
+    <string name="stopwatch_target_dialog_hint">Однократно подаст нарастающий сигнал и уведомление на выбранной отметке, не останавливая отсчёт.</string>
+    <string name="stopwatch_running_hint">Идёт секундомер</string>
+    <string name="stopwatch_notif_reached_title">Отметка достигнута: «%s»</string>
+    <string name="stopwatch_notif_reached_body">Прошло %s — секундомер продолжает идти</string>
+    <string name="stopwatch_status_short">Секундомер • %s</string>
+
+    <!-- Overlay 5s Auto-Hide & Settings -->
+    <string name="settings_overlay_auto_hide_5sec">Скрывать оверлей через 5 сек</string>
+    <string name="settings_overlay_auto_hide_5sec_desc">Полностью скрывать окно без касаний оверлея 5 секунд; таймер продолжит работу в уведомлении</string>
+    <string name="overlay_auto_hide_5s_short">Скрытие 5с</string>
+    <string name="overlay_auto_hide_on">Скрытие 5с: ВКЛ</string>
+    <string name="overlay_auto_hide_off">Скрытие 5с: ВЫКЛ</string>
+    <string name="perm_exact_alarm_title">Точные будильники расписания</string>
+    <string name="perm_exact_alarm_desc">Позволяет вовремя запускать запланированные сессии из Календаря</string>
+
+    <!-- Calendar & Scheduled Windows -->
+    <string name="calendar_title">Календарь запусков</string>
+    <string name="calendar_today_btn">Сегодня</string>
+    <string name="calendar_prev_month">Предыдущий месяц</string>
+    <string name="calendar_next_month">Следующий месяц</string>
+    <string name="calendar_day_schedule_header">Расписание на %s</string>
+    <string name="calendar_empty_day">На этот день запусков нет</string>
+    <string name="calendar_empty_day_desc">Нажмите +, чтобы запланировать интервал таймера или секундомера с автозапуском.</string>
+    <string name="calendar_add_event">Запланировать запуск</string>
+    <string name="calendar_edit_event">Редактировать запуск</string>
+    <string name="calendar_date_label">Дата старта (ГГГГ-ММ-ДД)</string>
+    <string name="calendar_start_time_label">Начало (ЧЧ:ММ)</string>
+    <string name="calendar_end_time_label">Конец (ЧЧ:ММ)</string>
+    <string name="calendar_window_duration">Интервал: %s</string>
+    <string name="calendar_repeat_label">Повтор</string>
+    <string name="repeat_once">Один раз</string>
+    <string name="repeat_daily">Ежедневно</string>
+    <string name="repeat_weekdays">Дни недели</string>
+    <string name="calendar_auto_overlay_label">Открывать оверлей при автозапуске</string>
+    <string name="calendar_delete_confirm_title">Удалить запланированный запуск?</string>
+    <string name="calendar_delete_confirm_msg">Удалить «%1$s» (%2$s) из календаря?</string>
+    <string name="calendar_notif_started_title">Автозапуск по расписанию: «%s»</string>
+    <string name="calendar_notif_started_timer">Таймер запущен (окно %s)</string>
+    <string name="calendar_notif_started_stopwatch">Секундомер запущен (окно до %s)</string>
+    <string name="calendar_date_format_error">Укажите дату в формате ГГГГ-ММ-ДД</string>
+    <string name="calendar_weekdays_error">Выберите хотя бы один день недели</string>
+    <string name="calendar_events_count">Событий: %d</string>
 </resources>

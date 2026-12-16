@@ -1,11 +1,17 @@
 package com.example.data.backup
 
+import com.example.data.local.ActivityScheduleEntity
+import com.example.data.local.DailyGoalItemEntity
 import com.example.data.local.PresetEntity
+import com.example.data.local.ScheduledSessionEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.ScheduleRepeatType
+import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
+import com.example.data.model.SessionTimingMode
 import com.example.data.model.SoundSourceType
 import com.example.data.model.TitleColorHelper
 import com.example.data.repository.AppSettings
@@ -22,6 +28,9 @@ data class BackupPayload(
     val history: List<SessionHistoryEntity> = emptyList(),
     val tagHistory: List<TagHistoryEntity> = emptyList(),
     val titleColors: List<TitleColorEntity> = emptyList(),
+    val activitySchedules: List<ActivityScheduleEntity> = emptyList(),
+    val dailyGoalItems: List<DailyGoalItemEntity> = emptyList(),
+    val scheduledSessions: List<ScheduledSessionEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
 ) {
     companion object {
@@ -79,7 +88,37 @@ object BackupCodec {
             if (index < payload.titleColors.lastIndex) sb.append(',')
             sb.append('\n')
         }
-        sb.append(if (payload.titleColors.isNotEmpty()) "  ]\n" else "]\n")
+        sb.append(if (payload.titleColors.isNotEmpty()) "  ],\n" else "],\n")
+
+        sb.append("  \"activitySchedules\": [")
+        if (payload.activitySchedules.isNotEmpty()) sb.append('\n')
+        payload.activitySchedules.forEachIndexed { index, schedule ->
+            sb.append("    ")
+            appendActivitySchedule(sb, schedule)
+            if (index < payload.activitySchedules.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append(if (payload.activitySchedules.isNotEmpty()) "  ],\n" else "],\n")
+
+        sb.append("  \"dailyGoalItems\": [")
+        if (payload.dailyGoalItems.isNotEmpty()) sb.append('\n')
+        payload.dailyGoalItems.forEachIndexed { index, item ->
+            sb.append("    ")
+            appendDailyGoalItem(sb, item)
+            if (index < payload.dailyGoalItems.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append(if (payload.dailyGoalItems.isNotEmpty()) "  ],\n" else "],\n")
+
+        sb.append("  \"scheduledSessions\": [")
+        if (payload.scheduledSessions.isNotEmpty()) sb.append('\n')
+        payload.scheduledSessions.forEachIndexed { index, scheduled ->
+            sb.append("    ")
+            appendScheduledSession(sb, scheduled)
+            if (index < payload.scheduledSessions.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append(if (payload.scheduledSessions.isNotEmpty()) "  ]\n" else "]\n")
         sb.append("}\n")
         return sb.toString()
     }
@@ -91,6 +130,7 @@ object BackupCodec {
         val hasAnyKnownSection = parsed.containsKey("presets") ||
             parsed.containsKey("history") ||
             parsed.containsKey("tagHistory") ||
+            parsed.containsKey("scheduledSessions") ||
             parsed.containsKey("settings")
         if (!hasAnyKnownSection) {
             throw IllegalArgumentException("Unrecognized FocusFloat backup format")
@@ -118,6 +158,18 @@ object BackupCodec {
             (item as? Map<*, *>)?.let(::parseTitleColor)
         } ?: emptyList()
 
+        val activitySchedules = (parsed["activitySchedules"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseActivitySchedule)
+        } ?: emptyList()
+
+        val dailyGoalItems = (parsed["dailyGoalItems"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseDailyGoalItem)
+        } ?: emptyList()
+
+        val scheduledSessions = (parsed["scheduledSessions"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseScheduledSession)
+        } ?: emptyList()
+
         return BackupPayload(
             schemaVersion = schemaVersion,
             exportedAtMillis = exportedAtMillis,
@@ -125,6 +177,9 @@ object BackupCodec {
             history = history,
             tagHistory = tagHistory,
             titleColors = titleColors,
+            activitySchedules = activitySchedules,
+            dailyGoalItems = dailyGoalItems,
+            scheduledSessions = scheduledSessions,
             settings = settings,
         )
     }
@@ -133,21 +188,29 @@ object BackupCodec {
         sb.append("{\n")
         sb.append("    \"overlayAlpha\": ").append(s.overlayAlpha).append(",\n")
         sb.append("    \"overlayScale\": ").append(s.overlayScale).append(",\n")
+        sb.append("    \"overlayAutoHide5Sec\": ").append(s.overlayAutoHide5Sec).append(",\n")
         sb.append("    \"autoStartBreakAfterWork\": ").append(s.autoStartBreakAfterWork).append(",\n")
         sb.append("    \"autoStartWorkAfterBreak\": ").append(s.autoStartWorkAfterBreak).append(",\n")
         sb.append("    \"autoShowOverlay\": ").append(s.autoShowOverlay).append(",\n")
         sb.append("    \"soundSourceType\": ").append(quote(s.soundSourceType.name)).append(",\n")
         sb.append("    \"customSoundUri\": ").append(s.customSoundUri?.let(::quote) ?: "null").append(",\n")
         sb.append("    \"customSoundName\": ").append(s.customSoundName?.let(::quote) ?: "null").append(",\n")
+        sb.append("    \"timingMode\": ").append(quote(s.timingMode.name)).append(",\n")
+        sb.append("    \"stopwatchAlertMinutes\": ").append(s.stopwatchAlertMinutes).append(",\n")
         sb.append("    \"workDurationMinutes\": ").append(s.workDurationMinutes).append(",\n")
         sb.append("    \"breakDurationMinutes\": ").append(s.breakDurationMinutes).append(",\n")
+        sb.append("    \"breakEnabled\": ").append(s.breakEnabled).append(",\n")
         sb.append("    \"workTitle\": ").append(quote(s.workTitle)).append(",\n")
         sb.append("    \"breakTitle\": ").append(quote(s.breakTitle)).append(",\n")
+        sb.append("    \"workPurpose\": ").append(quote(s.workPurpose.name)).append(",\n")
         sb.append("    \"sessionDescription\": ").append(quote(s.sessionDescription)).append(",\n")
         sb.append("    \"sessionTags\": ").append(encodeStringArray(s.sessionTags)).append(",\n")
         sb.append("    \"overlayX\": ").append(s.overlayX).append(",\n")
         sb.append("    \"overlayY\": ").append(s.overlayY).append(",\n")
-        sb.append("    \"lastNonWorkSinceMillis\": ").append(s.lastNonWorkSinceMillis).append('\n')
+        sb.append("    \"lastNonWorkSinceMillis\": ").append(s.lastNonWorkSinceMillis).append(",\n")
+        sb.append("    \"trackTypicalActivities\": ").append(s.trackTypicalActivities).append(",\n")
+        sb.append("    \"activitySnoozeMinutes\": ").append(s.activitySnoozeMinutes).append(",\n")
+        sb.append("    \"dailyFocusGoalMinutes\": ").append(s.dailyFocusGoalMinutes).append('\n')
         sb.append("  }")
     }
 
@@ -156,12 +219,15 @@ object BackupCodec {
         sb.append("\"title\":").append(quote(p.title)).append(',')
         sb.append("\"workMinutes\":").append(p.workMinutes).append(',')
         sb.append("\"breakMinutes\":").append(p.breakMinutes).append(',')
+        sb.append("\"breakEnabled\":").append(p.breakEnabled).append(',')
         sb.append("\"breakTitle\":").append(quote(p.breakTitle)).append(',')
         sb.append("\"description\":").append(quote(p.description)).append(',')
         sb.append("\"tags\":").append(encodeStringArray(p.tags)).append(',')
+        sb.append("\"purpose\":").append(quote(p.purpose.name)).append(',')
         sb.append("\"isDefault\":").append(p.isDefault).append(',')
         sb.append("\"isPinned\":").append(p.isPinned).append(',')
-        sb.append("\"createdAt\":").append(p.createdAt)
+        sb.append("\"createdAt\":").append(p.createdAt).append(',')
+        sb.append("\"deletedAtMillis\":").append(p.deletedAtMillis?.toString() ?: "null")
         sb.append("}")
     }
 
@@ -171,12 +237,14 @@ object BackupCodec {
         sb.append("\"description\":").append(quote(h.description)).append(',')
         sb.append("\"tags\":").append(encodeStringArray(h.tags)).append(',')
         sb.append("\"type\":").append(quote(h.type.name)).append(',')
+        sb.append("\"purpose\":").append(quote(h.purpose.name)).append(',')
         sb.append("\"plannedDurationSec\":").append(h.plannedDurationSec).append(',')
         sb.append("\"actualDurationSec\":").append(h.actualDurationSec).append(',')
         sb.append("\"startTimeMillis\":").append(h.startTimeMillis).append(',')
         sb.append("\"endTimeMillis\":").append(h.endTimeMillis).append(',')
         sb.append("\"plannedEndTimeMillis\":").append(h.resolvedPlannedEndTimeMillis()).append(',')
-        sb.append("\"status\":").append(quote(h.status.name))
+        sb.append("\"status\":").append(quote(h.status.name)).append(',')
+        sb.append("\"deletedAtMillis\":").append(h.deletedAtMillis?.toString() ?: "null")
         sb.append("}")
     }
 
@@ -197,46 +265,112 @@ object BackupCodec {
         sb.append("}")
     }
 
+    private fun appendActivitySchedule(sb: StringBuilder, a: ActivityScheduleEntity) {
+        sb.append("{")
+        sb.append("\"normalizedTitle\":").append(quote(a.normalizedTitle)).append(',')
+        sb.append("\"displayTitle\":").append(quote(a.displayTitle)).append(',')
+        sb.append("\"preferredHour\":").append(a.preferredHour?.toString() ?: "null").append(',')
+        sb.append("\"preferredMinute\":").append(a.preferredMinute).append(',')
+        sb.append("\"snoozedUntilMillis\":").append(a.snoozedUntilMillis).append(',')
+        sb.append("\"dismissedDateKey\":").append(a.dismissedDateKey?.let(::quote) ?: "null").append(',')
+        sb.append("\"lastNotifiedDateKey\":").append(a.lastNotifiedDateKey?.let(::quote) ?: "null").append(',')
+        sb.append("\"defaultWorkMinutes\":").append(a.defaultWorkMinutes).append(',')
+        sb.append("\"updatedAt\":").append(a.updatedAt)
+        sb.append("}")
+    }
+
+    private fun appendDailyGoalItem(sb: StringBuilder, g: DailyGoalItemEntity) {
+        sb.append("{")
+        sb.append("\"normalizedTitle\":").append(quote(g.normalizedTitle)).append(',')
+        sb.append("\"displayTitle\":").append(quote(g.displayTitle)).append(',')
+        sb.append("\"targetMinutes\":").append(g.targetMinutes).append(',')
+        sb.append("\"presetId\":").append(g.presetId?.toString() ?: "null").append(',')
+        sb.append("\"sortOrder\":").append(g.sortOrder).append(',')
+        sb.append("\"createdAt\":").append(g.createdAt)
+        sb.append("}")
+    }
+
+    private fun appendScheduledSession(sb: StringBuilder, s: ScheduledSessionEntity) {
+        sb.append("{")
+        sb.append("\"title\":").append(quote(s.title)).append(',')
+        sb.append("\"description\":").append(quote(s.description)).append(',')
+        sb.append("\"tags\":").append(encodeStringArray(s.tags)).append(',')
+        sb.append("\"purpose\":").append(quote(s.purpose.name)).append(',')
+        sb.append("\"timingMode\":").append(quote(s.timingMode.name)).append(',')
+        sb.append("\"dateKey\":").append(quote(s.dateKey)).append(',')
+        sb.append("\"startMinuteOfDay\":").append(s.startMinuteOfDay).append(',')
+        sb.append("\"endMinuteOfDay\":").append(s.endMinuteOfDay).append(',')
+        sb.append("\"stopwatchAlertMinutes\":").append(s.stopwatchAlertMinutes).append(',')
+        sb.append("\"breakMinutes\":").append(s.breakMinutes).append(',')
+        sb.append("\"breakEnabled\":").append(s.breakEnabled).append(',')
+        sb.append("\"repeatType\":").append(quote(s.repeatType.name)).append(',')
+        sb.append("\"weekdaysMask\":").append(s.weekdaysMask).append(',')
+        sb.append("\"autoStartWithOverlay\":").append(s.autoStartWithOverlay).append(',')
+        sb.append("\"isEnabled\":").append(s.isEnabled).append(',')
+        sb.append("\"lastTriggeredDateKey\":").append(s.lastTriggeredDateKey?.let(::quote) ?: "null").append(',')
+        sb.append("\"createdAt\":").append(s.createdAt)
+        sb.append("}")
+    }
+
     private fun parseSettings(map: Map<*, *>): AppSettings {
         val defaults = AppSettings()
         val soundType = map.stringOrNull("soundSourceType")?.let { raw ->
             runCatching { SoundSourceType.valueOf(raw) }.getOrDefault(defaults.soundSourceType)
         } ?: defaults.soundSourceType
+        val timingMode = map.stringOrNull("timingMode")?.let { raw ->
+            runCatching { SessionTimingMode.valueOf(raw) }.getOrDefault(defaults.timingMode)
+        } ?: defaults.timingMode
 
         return AppSettings(
             overlayAlpha = map.floatOrDefault("overlayAlpha", defaults.overlayAlpha).coerceIn(0.10f, 1.0f),
             overlayScale = map.floatOrDefault("overlayScale", defaults.overlayScale).coerceIn(0.70f, 1.45f),
+            overlayAutoHide5Sec = map.boolOrDefault("overlayAutoHide5Sec", defaults.overlayAutoHide5Sec),
             autoStartBreakAfterWork = map.boolOrDefault("autoStartBreakAfterWork", defaults.autoStartBreakAfterWork),
             autoStartWorkAfterBreak = map.boolOrDefault("autoStartWorkAfterBreak", defaults.autoStartWorkAfterBreak),
             autoShowOverlay = map.boolOrDefault("autoShowOverlay", defaults.autoShowOverlay),
             soundSourceType = soundType,
             customSoundUri = map.stringOrNull("customSoundUri"),
             customSoundName = map.stringOrNull("customSoundName"),
+            timingMode = timingMode,
+            stopwatchAlertMinutes = map.intOrDefault("stopwatchAlertMinutes", defaults.stopwatchAlertMinutes).coerceIn(0, 720),
             workDurationMinutes = map.intOrDefault("workDurationMinutes", defaults.workDurationMinutes).coerceIn(1, 180),
             breakDurationMinutes = map.intOrDefault("breakDurationMinutes", defaults.breakDurationMinutes).coerceIn(1, 90),
+            breakEnabled = map.boolOrDefault("breakEnabled", defaults.breakEnabled),
             workTitle = map.stringOrNull("workTitle")?.takeIf { it.isNotBlank() } ?: defaults.workTitle,
             breakTitle = map.stringOrNull("breakTitle")?.takeIf { it.isNotBlank() } ?: defaults.breakTitle,
+            workPurpose = map.stringOrNull("workPurpose")?.let { raw ->
+                runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(defaults.workPurpose)
+            } ?: defaults.workPurpose,
             sessionDescription = map.stringOrNull("sessionDescription") ?: "",
             sessionTags = map.stringList("sessionTags"),
             overlayX = map.intOrDefault("overlayX", defaults.overlayX),
             overlayY = map.intOrDefault("overlayY", defaults.overlayY),
             lastNonWorkSinceMillis = map.longOrDefault("lastNonWorkSinceMillis", defaults.lastNonWorkSinceMillis).coerceAtLeast(0L),
+            trackTypicalActivities = map.boolOrDefault("trackTypicalActivities", defaults.trackTypicalActivities),
+            activitySnoozeMinutes = map.intOrDefault("activitySnoozeMinutes", defaults.activitySnoozeMinutes).coerceIn(5, 240),
+            dailyFocusGoalMinutes = map.intOrDefault("dailyFocusGoalMinutes", defaults.dailyFocusGoalMinutes).coerceIn(15, 720),
         )
     }
 
     private fun parsePreset(map: Map<*, *>): PresetEntity? {
         val title = map.stringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val purpose = map.stringOrNull("purpose")?.let { raw ->
+            runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(SessionPurpose.PRODUCTIVE)
+        } ?: SessionPurpose.PRODUCTIVE
         return PresetEntity(
             id = 0L,
             title = title,
             workMinutes = map.intOrDefault("workMinutes", 25).coerceIn(1, 180),
             breakMinutes = map.intOrDefault("breakMinutes", 5).coerceIn(1, 90),
+            breakEnabled = map.boolOrDefault("breakEnabled", true),
             breakTitle = map.stringOrNull("breakTitle")?.trim()?.takeIf { it.isNotEmpty() } ?: "Перерыв",
             description = map.stringOrNull("description") ?: "",
             tags = map.stringList("tags"),
+            purpose = purpose,
             isDefault = map.boolOrDefault("isDefault", false),
             isPinned = map.boolOrDefault("isPinned", false),
             createdAt = map.longOrDefault("createdAt", System.currentTimeMillis()),
+            deletedAtMillis = (map["deletedAtMillis"] as? Number)?.toLong(),
         )
     }
 
@@ -245,6 +379,9 @@ object BackupCodec {
         val type = map.stringOrNull("type")?.let { raw ->
             runCatching { IntervalType.valueOf(raw) }.getOrDefault(IntervalType.WORK)
         } ?: IntervalType.WORK
+        val purpose = map.stringOrNull("purpose")?.let { raw ->
+            runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(SessionPurpose.PRODUCTIVE)
+        } ?: if (type == IntervalType.WORK) SessionPurpose.PRODUCTIVE else SessionPurpose.RESTFUL
         val status = map.stringOrNull("status")?.let { raw ->
             runCatching { SessionStatus.valueOf(raw) }.getOrDefault(SessionStatus.COMPLETED)
         } ?: SessionStatus.COMPLETED
@@ -265,12 +402,14 @@ object BackupCodec {
             description = map.stringOrNull("description") ?: "",
             tags = map.stringList("tags"),
             type = type,
+            purpose = purpose,
             plannedDurationSec = plannedDurationSec,
             actualDurationSec = map.intOrDefault("actualDurationSec", 0).coerceAtLeast(0),
             startTimeMillis = startMillis,
             endTimeMillis = endMillis,
             status = status,
             plannedEndTimeMillis = plannedEndMillis,
+            deletedAtMillis = (map["deletedAtMillis"] as? Number)?.toLong(),
         )
     }
 
@@ -294,6 +433,77 @@ object BackupCodec {
             title = rawTitle,
             colorArgb = colorArgb,
             updatedAt = map.longOrDefault("updatedAt", System.currentTimeMillis()),
+        )
+    }
+
+    private fun parseActivitySchedule(map: Map<*, *>): ActivityScheduleEntity? {
+        val display = map.stringOrNull("displayTitle")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val key = map.stringOrNull("normalizedTitle")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: TitleColorHelper.normalizeTitleKey(display)
+        val rawHour = (map["preferredHour"] as? Number)?.toInt()?.coerceIn(0, 23)
+        return ActivityScheduleEntity(
+            normalizedTitle = key,
+            displayTitle = display,
+            preferredHour = rawHour,
+            preferredMinute = map.intOrDefault("preferredMinute", 0).coerceIn(0, 59),
+            snoozedUntilMillis = map.longOrDefault("snoozedUntilMillis", 0L),
+            dismissedDateKey = map.stringOrNull("dismissedDateKey"),
+            lastNotifiedDateKey = map.stringOrNull("lastNotifiedDateKey"),
+            defaultWorkMinutes = map.intOrDefault("defaultWorkMinutes", 15).coerceIn(1, 180),
+            updatedAt = map.longOrDefault("updatedAt", System.currentTimeMillis()),
+        )
+    }
+
+    private fun parseDailyGoalItem(map: Map<*, *>): DailyGoalItemEntity? {
+        val display = map.stringOrNull("displayTitle")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val clean = TitleColorHelper.cleanDisplayTitle(display)
+        val key = map.stringOrNull("normalizedTitle")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: TitleColorHelper.normalizeTitleKey(clean)
+        val rawPresetId = (map["presetId"] as? Number)?.toLong()
+        return DailyGoalItemEntity(
+            id = 0L,
+            normalizedTitle = key,
+            displayTitle = clean,
+            targetMinutes = map.intOrDefault("targetMinutes", 25).coerceIn(1, 720),
+            presetId = rawPresetId,
+            sortOrder = map.intOrDefault("sortOrder", 0).coerceAtLeast(0),
+            createdAt = map.longOrDefault("createdAt", System.currentTimeMillis()),
+        )
+    }
+
+    private fun parseScheduledSession(map: Map<*, *>): ScheduledSessionEntity? {
+        val title = map.stringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val dateKey = map.stringOrNull("dateKey")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val purpose = map.stringOrNull("purpose")?.let { raw ->
+            runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(SessionPurpose.PRODUCTIVE)
+        } ?: SessionPurpose.PRODUCTIVE
+        val timingMode = map.stringOrNull("timingMode")?.let { raw ->
+            runCatching { SessionTimingMode.valueOf(raw) }.getOrDefault(SessionTimingMode.TIMER)
+        } ?: SessionTimingMode.TIMER
+        val repeatType = map.stringOrNull("repeatType")?.let { raw ->
+            runCatching { ScheduleRepeatType.valueOf(raw) }.getOrDefault(ScheduleRepeatType.ONCE)
+        } ?: ScheduleRepeatType.ONCE
+        val startMin = map.intOrDefault("startMinuteOfDay", 9 * 60).coerceIn(0, 23 * 60 + 58)
+        val endMin = map.intOrDefault("endMinuteOfDay", startMin + 25).coerceIn(startMin + 1, 23 * 60 + 59)
+        return ScheduledSessionEntity(
+            id = 0L,
+            title = title,
+            description = map.stringOrNull("description") ?: "",
+            tags = map.stringList("tags"),
+            purpose = purpose,
+            timingMode = timingMode,
+            dateKey = dateKey,
+            startMinuteOfDay = startMin,
+            endMinuteOfDay = endMin,
+            stopwatchAlertMinutes = map.intOrDefault("stopwatchAlertMinutes", 30).coerceIn(0, 720),
+            breakMinutes = map.intOrDefault("breakMinutes", 5).coerceIn(1, 90),
+            breakEnabled = map.boolOrDefault("breakEnabled", false),
+            repeatType = repeatType,
+            weekdaysMask = map.intOrDefault("weekdaysMask", 0),
+            autoStartWithOverlay = map.boolOrDefault("autoStartWithOverlay", true),
+            isEnabled = map.boolOrDefault("isEnabled", true),
+            lastTriggeredDateKey = map.stringOrNull("lastTriggeredDateKey"),
+            createdAt = map.longOrDefault("createdAt", System.currentTimeMillis()),
         )
     }
 

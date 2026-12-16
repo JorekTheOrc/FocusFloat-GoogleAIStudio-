@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Settings
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -56,6 +59,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.ui.FocusViewModel
+import com.example.ui.components.FullTextPreviewHost
+import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.MainTimerScreen
 import com.example.ui.screens.PresetsScreen
@@ -71,6 +76,7 @@ enum class FocusDestination(
 ) {
     TIMER("timer", R.string.nav_timer, Icons.Rounded.Timer, Icons.Outlined.Timer, "nav_timer"),
     PRESETS("presets", R.string.nav_presets, Icons.Rounded.Layers, Icons.Outlined.Layers, "nav_presets"),
+    CALENDAR("calendar", R.string.nav_calendar, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_calendar"),
     HISTORY("history", R.string.nav_history, Icons.Rounded.History, Icons.Outlined.History, "nav_history"),
     SETTINGS("settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),
 }
@@ -85,12 +91,19 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val presets by viewModel.presets.collectAsStateWithLifecycle()
+    val trashedPresets by viewModel.trashedPresets.collectAsStateWithLifecycle()
     val presetCatalog by viewModel.presetCatalog.collectAsStateWithLifecycle()
     val quickPresets by viewModel.quickPresets.collectAsStateWithLifecycle()
     val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val trashedHistory by viewModel.trashedHistory.collectAsStateWithLifecycle()
     val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
     val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
+    val activitySchedules by viewModel.activitySchedules.collectAsStateWithLifecycle()
+    val typicalActivityProfiles by viewModel.typicalActivityProfiles.collectAsStateWithLifecycle()
+    val activeTypicalSuggestion by viewModel.activeTypicalSuggestion.collectAsStateWithLifecycle()
+    val dailyGoalItems by viewModel.dailyGoalItems.collectAsStateWithLifecycle()
+    val scheduledSessions by viewModel.scheduledSessions.collectAsStateWithLifecycle()
     val isSoundPlaying by viewModel.isSoundPlaying.collectAsStateWithLifecycle()
 
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -129,6 +142,7 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
         }
     }
 
+    FullTextPreviewHost {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -152,7 +166,13 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                         contentDescription = stringResource(dest.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 modifier = Modifier.testTag(dest.testTag),
                             )
                         }
@@ -178,7 +198,13 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                         contentDescription = stringResource(dest.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 modifier = Modifier.testTag(dest.testTag),
                             )
                         }
@@ -200,6 +226,8 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 tagHistory = tagHistory,
                                 titleColors = titleColors,
                                 titleColorMap = titleColorMap,
+                                dailyGoalItems = dailyGoalItems,
+                                activeTypicalSuggestion = activeTypicalSuggestion,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 onTogglePlayPause = {
@@ -211,6 +239,8 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onSkipPhase = { viewModel.skipPhase() },
                                 onAdjustMinutes = { delta -> viewModel.adjustTimerMinutes(delta) },
                                 onSwitchPhase = { viewModel.switchPhase(it) },
+                                onSetTimingMode = { viewModel.setTimingMode(it) },
+                                onSetStopwatchAlertMinutes = { viewModel.setStopwatchAlertMinutes(it) },
                                 onToggleOverlay = {
                                     requestNotificationPermissionIfNeeded()
                                     viewModel.toggleOverlay(context)
@@ -218,8 +248,8 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onRequestOverlayPermission = { openOverlayPermissionSettings(context) },
                                 onRequestNotificationPermission = { requestNotificationPermissionIfNeeded() },
                                 onStopSound = { viewModel.stopSound(context) },
-                                onSaveSessionSetup = { wMin, bMin, wTitle, bTitle, desc, tags, colorArgb ->
-                                    viewModel.saveSessionSetup(wMin, bMin, wTitle, bTitle, desc, tags, colorArgb)
+                                onSaveSessionSetup = { wMin, bMin, bEnabled, wTitle, bTitle, desc, tags, purpose, colorArgb ->
+                                    viewModel.saveSessionSetup(wMin, bMin, bEnabled, wTitle, bTitle, desc, tags, purpose, colorArgb)
                                 },
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
@@ -231,6 +261,37 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onToggleQuickPresetPinned = { item ->
                                     viewModel.toggleQuickPresetPinned(item)
                                 },
+                                onStartTypicalSuggestion = { profile ->
+                                    requestNotificationPermissionIfNeeded()
+                                    viewModel.startTypicalActivitySuggestion(context, profile)
+                                },
+                                onSaveActivitySchedule = { profile, hour, minute ->
+                                    viewModel.saveActivitySchedule(
+                                        normalizedTitle = profile.normalizedTitle,
+                                        displayTitle = profile.displayTitle,
+                                        preferredHour = hour,
+                                        preferredMinute = minute,
+                                        defaultWorkMinutes = profile.typicalWorkMinutes,
+                                    )
+                                },
+                                onSnoozeTypicalActivity = { profile, minutes ->
+                                    viewModel.snoozeTypicalActivity(profile, minutes)
+                                },
+                                onDismissTypicalActivityToday = { profile ->
+                                    viewModel.dismissTypicalActivityToday(profile)
+                                },
+                                onClearActivitySchedule = { normalizedTitle ->
+                                    viewModel.clearActivitySchedule(normalizedTitle)
+                                },
+                                onDailyFocusGoalMinutesChange = { minutes ->
+                                    viewModel.setDailyFocusGoalMinutes(minutes)
+                                },
+                                onSaveDailyGoalPlan = { planItems ->
+                                    viewModel.saveDailyGoalPlan(planItems)
+                                },
+                                onLoadGoalTask = { taskTitle, targetMinutes ->
+                                    viewModel.loadGoalTaskIntoTimer(taskTitle, targetMinutes)
+                                },
                             )
                         }
 
@@ -238,6 +299,7 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                             PresetsScreen(
                                 catalogItems = presetCatalog,
                                 presets = presets,
+                                trashedPresets = trashedPresets,
                                 history = history,
                                 tagHistory = tagHistory,
                                 titleColors = titleColors,
@@ -252,15 +314,41 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 },
                                 onTogglePin = { viewModel.toggleCatalogPresetPinned(it) },
                                 onDeletePreset = { viewModel.deletePreset(it) },
+                                onDeletePresets = { viewModel.deletePresets(it) },
+                                onRestorePreset = { viewModel.restorePreset(it) },
+                                onPermanentlyDeletePreset = { viewModel.permanentlyDeletePreset(it) },
+                                onEmptyPresetTrash = { viewModel.emptyPresetTrash() },
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
                                 },
                             )
                         }
 
+                        composable(FocusDestination.CALENDAR.route) {
+                            CalendarScreen(
+                                scheduledSessions = scheduledSessions,
+                                presets = presets,
+                                catalogItems = presetCatalog,
+                                history = history,
+                                tagHistory = tagHistory,
+                                titleColors = titleColors,
+                                titleColorMap = titleColorMap,
+                                onSaveScheduledSession = { session, colorArgb ->
+                                    requestNotificationPermissionIfNeeded()
+                                    viewModel.saveScheduledSession(session, colorArgb)
+                                },
+                                onToggleScheduledEnabled = { id, enabled ->
+                                    if (enabled) requestNotificationPermissionIfNeeded()
+                                    viewModel.toggleScheduledSessionEnabled(id, enabled)
+                                },
+                                onDeleteScheduledSession = { viewModel.deleteScheduledSession(it) },
+                            )
+                        }
+
                         composable(FocusDestination.HISTORY.route) {
                             HistoryScreen(
                                 sessions = history,
+                                trashedSessions = trashedHistory,
                                 presets = presets,
                                 tagHistory = tagHistory,
                                 titleColors = titleColors,
@@ -270,11 +358,19 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 } else {
                                     settings.lastNonWorkSinceMillis
                                 },
+                                activitySchedules = activitySchedules,
+                                onAddSession = { session, colorArgb ->
+                                    viewModel.addManualHistorySession(session, colorArgb)
+                                },
                                 onUpdateSession = { session, colorArgb ->
                                     viewModel.updateHistoryItem(session, colorArgb)
                                 },
                                 onDeleteSession = { viewModel.deleteHistoryItem(it) },
+                                onDeleteSessions = { viewModel.deleteHistoryItems(it) },
                                 onClearHistory = { viewModel.clearHistory() },
+                                onRestoreSession = { viewModel.restoreHistoryItem(it) },
+                                onPermanentlyDeleteSession = { viewModel.permanentlyDeleteHistoryItem(it) },
+                                onEmptyHistoryTrash = { viewModel.emptyHistoryTrash() },
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
                                 },
@@ -285,14 +381,40 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                             SettingsScreen(
                                 settings = settings,
                                 isSoundPlaying = isSoundPlaying,
+                                titleColorMap = titleColorMap,
+                                typicalActivityProfiles = typicalActivityProfiles,
+                                dailyGoalItems = dailyGoalItems,
+                                presets = presets,
+                                history = history,
                                 onOverlayAlphaChange = { viewModel.setOverlayAlpha(it) },
                                 onOverlayScaleChange = { viewModel.setOverlayScale(it) },
                                 onAutoShowOverlayChange = { viewModel.setAutoShowOverlay(it) },
+                                onOverlayAutoHide5SecChange = { viewModel.setOverlayAutoHide5Sec(it) },
                                 onAutoStartBreakChange = { viewModel.setAutoStartBreakAfterWork(it) },
                                 onAutoStartWorkChange = { viewModel.setAutoStartWorkAfterBreak(it) },
                                 onSoundSourceChange = { viewModel.setSoundSourceType(it) },
                                 onCustomSoundSelected = { uri, name -> viewModel.setCustomSound(uri, name) },
                                 onToggleTestSound = { viewModel.toggleTestCrescendoSound() },
+                                onTrackTypicalActivitiesChange = { viewModel.setTrackTypicalActivities(it) },
+                                onActivitySnoozeMinutesChange = { viewModel.setActivitySnoozeMinutes(it) },
+                                onSaveActivitySchedule = { profile, hour, minute ->
+                                    viewModel.saveActivitySchedule(
+                                        normalizedTitle = profile.normalizedTitle,
+                                        displayTitle = profile.displayTitle,
+                                        preferredHour = hour,
+                                        preferredMinute = minute,
+                                        defaultWorkMinutes = profile.typicalWorkMinutes,
+                                    )
+                                },
+                                onClearActivitySchedule = { normalizedTitle ->
+                                    viewModel.clearActivitySchedule(normalizedTitle)
+                                },
+                                onDailyFocusGoalMinutesChange = { minutes ->
+                                    viewModel.setDailyFocusGoalMinutes(minutes)
+                                },
+                                onSaveDailyGoalPlan = { planItems ->
+                                    viewModel.saveDailyGoalPlan(planItems)
+                                },
                                 onExportBackup = { viewModel.exportBackupToJson() },
                                 onImportBackup = { payload, mode -> viewModel.importBackupFromPayload(payload, mode) },
                             )
@@ -301,6 +423,7 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                 }
             }
         }
+    }
     }
 }
 

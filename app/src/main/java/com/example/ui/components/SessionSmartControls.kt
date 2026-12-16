@@ -2,9 +2,11 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,28 +26,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -57,12 +75,226 @@ import com.example.R
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TitleColorEntity
+import com.example.data.model.SessionPurpose
 import com.example.data.model.TitleAutofillTemplate
 import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityProfile
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.BreakEmerald
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.WorkIndigo
+import java.util.Calendar
+import java.util.Locale
 import kotlin.random.Random
+
+@Composable
+fun ClearFieldTrailingIcon(
+    text: String,
+    onClear: () -> Unit,
+    testTag: String? = null,
+) {
+    if (text.isNotEmpty()) {
+        IconButton(
+            onClick = onClear,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.cd_clear_field),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun SessionPurposeSelector(
+    selectedPurpose: SessionPurpose?,
+    onSelect: (SessionPurpose) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = stringResource(R.string.purpose_section_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (selectedPurpose == null) {
+                Text(
+                    text = stringResource(R.string.purpose_selection_required),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AlertCoral,
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            PurposeChoiceCard(
+                title = stringResource(R.string.purpose_productive),
+                subtitle = stringResource(R.string.purpose_productive_hint),
+                fullDescription = stringResource(R.string.purpose_productive_full_desc),
+                icon = Icons.Rounded.Bolt,
+                accent = WorkIndigo,
+                selected = selectedPurpose == SessionPurpose.PRODUCTIVE,
+                unansweredWarning = selectedPurpose == null,
+                onClick = { onSelect(SessionPurpose.PRODUCTIVE) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("purpose_choice_productive"),
+            )
+            PurposeChoiceCard(
+                title = stringResource(R.string.purpose_restful),
+                subtitle = stringResource(R.string.purpose_restful_hint),
+                fullDescription = stringResource(R.string.purpose_restful_full_desc),
+                icon = Icons.Rounded.SelfImprovement,
+                accent = BreakEmerald,
+                selected = selectedPurpose == SessionPurpose.RESTFUL,
+                unansweredWarning = selectedPurpose == null,
+                onClick = { onSelect(SessionPurpose.RESTFUL) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("purpose_choice_restful"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PurposeChoiceCard(
+    title: String,
+    subtitle: String,
+    fullDescription: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    selected: Boolean,
+    unansweredWarning: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val triggerPreview = rememberFullTextPreviewTrigger()
+    val bgColor = when {
+        selected -> accent.copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = when {
+        selected -> accent
+        unansweredWarning -> AlertCoral.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { triggerPreview(title, fullDescription, accent) },
+            )
+            .minimumInteractiveComponentSize(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SessionPurposeBadge(
+    purpose: SessionPurpose,
+    compact: Boolean = false,
+    enableLongPressPreview: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val isProductive = purpose == SessionPurpose.PRODUCTIVE
+    val color = if (isProductive) WorkIndigo else BreakEmerald
+    val icon = if (isProductive) Icons.Rounded.Bolt else Icons.Rounded.SelfImprovement
+    val label = stringResource(if (isProductive) R.string.purpose_productive else R.string.purpose_restful)
+    val fullDescription = stringResource(
+        if (isProductive) R.string.purpose_productive_full_desc else R.string.purpose_restful_full_desc
+    )
+    val triggerPreview = rememberFullTextPreviewTrigger()
+
+    val interactionModifier = when {
+        enableLongPressPreview || onClick != null -> Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = if (enableLongPressPreview) {
+                    { triggerPreview(label, fullDescription, color) }
+                } else {
+                    null
+                },
+            )
+        else -> Modifier
+    }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.15f),
+        modifier = modifier.then(interactionModifier),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = if (compact) 2.dp else 3.dp,
+            ),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(if (compact) 11.dp else 13.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
 fun resolveSessionDisplayColor(
     title: String,
@@ -75,6 +307,7 @@ fun resolveSessionDisplayColor(
     return if (argb != null) Color(argb) else WorkIndigo
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TitleFieldWithSuggestionsAndAutofill(
     title: String,
@@ -116,6 +349,13 @@ fun TitleFieldWithSuggestionsAndAutofill(
             onValueChange = onTitleChange,
             label = { Text(label) },
             singleLine = true,
+            trailingIcon = {
+                ClearFieldTrailingIcon(
+                    text = title,
+                    onClear = { onTitleChange("") },
+                    testTag = "${fieldTestTag}_clear",
+                )
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(fieldTestTag),
@@ -134,27 +374,41 @@ fun TitleFieldWithSuggestionsAndAutofill(
                 ) {
                     items(suggestions, key = { it }) { suggested ->
                         val chipColor = resolveSessionDisplayColor(suggested, isWork = true, titleColorMap = titleColorMap)
-                        SuggestionChip(
-                            onClick = { onTitleChange(suggested) },
-                            icon = {
+                        val triggerPreview = rememberFullTextPreviewTrigger()
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .combinedClickable(
+                                    onClick = { onTitleChange(suggested) },
+                                    onLongClick = { triggerPreview(suggested, suggested, chipColor) },
+                                )
+                                .minimumInteractiveComponentSize()
+                                .testTag("title_suggestion_$suggested"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
                                         .clip(CircleShape)
                                         .background(chipColor),
                                 )
-                            },
-                            label = {
                                 Text(
                                     text = suggested,
                                     style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 160.dp),
                                 )
-                            },
-                            modifier = Modifier.testTag("title_suggestion_$suggested"),
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -424,5 +678,204 @@ fun TitleColorPickerSection(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ActivityScheduleTimeDialog(
+    profile: TypicalActivityProfile,
+    defaultSnoozeMinutes: Int,
+    onDismiss: () -> Unit,
+    onSaveTime: (hour: Int, minute: Int) -> Unit,
+    onSnooze: ((minutes: Int) -> Unit)? = null,
+    onClearSchedule: (() -> Unit)? = null,
+) {
+    val defaultCal = remember(profile.normalizedTitle) { Calendar.getInstance() }
+    var hour by remember(profile.normalizedTitle) {
+        mutableIntStateOf(profile.suggestedHour ?: defaultCal.get(Calendar.HOUR_OF_DAY))
+    }
+    var minute by remember(profile.normalizedTitle) {
+        mutableIntStateOf(
+            if (profile.suggestedHour != null) profile.suggestedMinute
+            else ((defaultCal.get(Calendar.MINUTE) / 5) * 5) % 60
+        )
+    }
+    var customSnoozeMinutes by remember(defaultSnoozeMinutes) {
+        mutableIntStateOf(defaultSnoozeMinutes.coerceIn(5, 240))
+    }
+
+    FullTextPreviewHost {
+        val scheduleTitle = stringResource(R.string.activity_schedule_dialog_title, profile.displayTitle)
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.longPressTextPreview(
+                        title = profile.displayTitle,
+                        body = scheduleTitle,
+                        accentColor = WorkIndigo,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = WorkIndigo,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = scheduleTitle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.activity_schedule_time_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        FilledTonalIconButton(
+                            onClick = { hour = (hour + 1) % 24 },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null)
+                        }
+                        Text(
+                            text = String.format(Locale.US, "%02d", hour),
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        FilledTonalIconButton(
+                            onClick = { hour = (hour + 23) % 24 },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = null)
+                        }
+                    }
+
+                    Text(
+                        text = ":",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        FilledTonalIconButton(
+                            onClick = { minute = (minute + 5) % 60 },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null)
+                        }
+                        Text(
+                            text = String.format(Locale.US, "%02d", minute),
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        FilledTonalIconButton(
+                            onClick = { minute = (minute + 55) % 60 },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = null)
+                        }
+                    }
+                }
+
+                if (onSnooze != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.activity_snooze_custom_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(15, 30, 60, 120).forEach { presetMin ->
+                                    FilterChip(
+                                        selected = customSnoozeMinutes == presetMin,
+                                        onClick = { customSnoozeMinutes = presetMin },
+                                        label = { Text(stringResource(R.string.minutes_short, presetMin)) },
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSnooze(customSnoozeMinutes)
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("activity_custom_snooze_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Snooze,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.activity_snooze_for, customSnoozeMinutes))
+                            }
+                        }
+                    }
+                }
+
+                if (onClearSchedule != null && profile.isUserConfiguredTime) {
+                    TextButton(
+                        onClick = {
+                            onClearSchedule()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = AlertCoral),
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text(stringResource(R.string.activity_clear_schedule))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = {
+                    onSaveTime(hour, minute)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("save_activity_schedule_button"),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        )
     }
 }

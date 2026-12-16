@@ -2,15 +2,21 @@ package com.example
 
 import com.example.data.backup.BackupCodec
 import com.example.data.backup.BackupPayload
+import com.example.data.local.ActivityScheduleEntity
 import com.example.data.local.Converters
+import com.example.data.local.DailyGoalItemEntity
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
+import com.example.data.model.DailyFocusGoalHelper
 import com.example.data.model.IntervalType
+import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.SoundSourceType
 import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityHelper
+import com.example.data.model.TypicalActivitySuggestionKind
 import com.example.data.repository.AppSettings
 import com.example.data.repository.FocusRepository
 import com.example.service.TimerEngine
@@ -22,10 +28,12 @@ import com.example.ui.FocusViewModel
 import com.example.ui.QuickPresetSource
 import com.example.ui.screens.BreakdownMode
 import com.example.ui.screens.ParsedTimeRangeResult
+import com.example.ui.screens.SettingsSectionKey
 import com.example.ui.screens.UNTAGGED_FILTER_KEY
 import com.example.ui.screens.computeCategoryBreakdown
 import com.example.ui.screens.computeDailyWeeklyFocusSummary
 import com.example.ui.screens.parseSessionTimePairOnSameDay
+import com.example.ui.screens.resolveActiveSettingsSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -67,6 +75,7 @@ class ExampleUnitTest {
     fun converters_roundTripEnumsAndMultiWordTags() {
         val converters = Converters()
         assertEquals(IntervalType.BREAK, converters.toIntervalType(converters.fromIntervalType(IntervalType.BREAK)))
+        assertEquals(IntervalType.IDLE, converters.toIntervalType(converters.fromIntervalType(IntervalType.IDLE)))
         assertEquals(SessionStatus.COMPLETED, converters.toSessionStatus(converters.fromSessionStatus(SessionStatus.COMPLETED)))
         assertEquals(IntervalType.WORK, converters.toIntervalType("UNKNOWN"))
         assertEquals(SessionStatus.INTERRUPTED, converters.toSessionStatus("UNKNOWN"))
@@ -269,6 +278,15 @@ class ExampleUnitTest {
                 status = SessionStatus.COMPLETED,
             ),
             SessionHistoryEntity(
+                title = "Простой",
+                type = IntervalType.IDLE,
+                plannedDurationSec = 420,
+                actualDurationSec = 420,
+                startTimeMillis = now - 20_000L,
+                endTimeMillis = now,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
                 title = "3 Days Ago Work",
                 type = IntervalType.WORK,
                 plannedDurationSec = 1800,
@@ -282,16 +300,18 @@ class ExampleUnitTest {
         val summary = computeDailyWeeklyFocusSummary(sessions, nowMillis = now, locale = Locale.US)
         assertEquals(1500, summary.todayWorkSeconds)
         assertEquals(300, summary.todayBreakSeconds)
+        assertEquals(420, summary.todayIdleSeconds)
         assertEquals(1, summary.todayCompletedWorkCount)
         assertEquals(2400, summary.weekWorkSeconds)
         assertEquals(300, summary.weekBreakSeconds)
+        assertEquals(420, summary.weekIdleSeconds)
         assertEquals(2, summary.weekCompletedWorkCount)
         assertEquals(7, summary.bars.size)
         assertEquals(1500, summary.bars.last().focusSeconds)
     }
 
     @Test
-    fun passiveBreak_requiresSameDayAndAtLeastOneMinute() {
+    fun idleTracking_requiresSameDayAndAtLeastOneMinute() {
         val baseCal = Calendar.getInstance().apply {
             set(2026, Calendar.MAY, 10, 14, 0, 0)
             set(Calendar.MILLISECOND, 0)
@@ -300,10 +320,10 @@ class ExampleUnitTest {
 
         // Too short (< 60s)
         assertNull(
-            TimerEngine.buildPassiveBreakIfEligible(
-                lastNonWorkSinceMillis = startMs,
+            TimerEngine.buildIdleIntervalIfEligible(
+                idleSinceMillis = startMs,
                 nowMillis = startMs + 59_000L,
-                breakTitle = "Перерыв",
+                idleTitle = "Простой",
             )
         )
 
@@ -313,28 +333,30 @@ class ExampleUnitTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         assertNull(
-            TimerEngine.buildPassiveBreakIfEligible(
-                lastNonWorkSinceMillis = startMs,
+            TimerEngine.buildIdleIntervalIfEligible(
+                idleSinceMillis = startMs,
                 nowMillis = nextMorningMs,
-                breakTitle = "Перерыв",
+                idleTitle = "Простой",
             )
         )
 
-        // Eligible same-day break >= 60s
-        val breakEntry = TimerEngine.buildPassiveBreakIfEligible(
-            lastNonWorkSinceMillis = startMs,
+        // Eligible same-day idle/pause >= 60s
+        val idleEntry = TimerEngine.buildIdleIntervalIfEligible(
+            idleSinceMillis = startMs,
             nowMillis = startMs + 10 * 60_000L,
-            breakTitle = "Перерыв",
+            idleTitle = "Простой",
+            description = "Пауза внутри сессии: Deep Work",
         )
-        assertNotNull(breakEntry)
-        assertEquals(IntervalType.BREAK, breakEntry!!.type)
-        assertEquals(600, breakEntry.actualDurationSec)
-        assertEquals("", breakEntry.description)
-        assertTrue(breakEntry.tags.isEmpty())
+        assertNotNull(idleEntry)
+        assertEquals(IntervalType.IDLE, idleEntry!!.type)
+        assertEquals("Простой", idleEntry.title)
+        assertEquals(600, idleEntry.actualDurationSec)
+        assertEquals("Пауза внутри сессии: Deep Work", idleEntry.description)
+        assertTrue(idleEntry.tags.isEmpty())
     }
 
     @Test
-    fun computeDailyWeeklyFocusSummary_includesLiveSameDayBreakWhenOverOneMinute() {
+    fun computeDailyWeeklyFocusSummary_includesLiveSameDayIdleSeparatelyFromBreaks() {
         val cal = Calendar.getInstance().apply {
             set(2026, Calendar.MAY, 10, 15, 0, 0)
             set(Calendar.MILLISECOND, 0)
@@ -346,9 +368,11 @@ class ExampleUnitTest {
             nowMillis = now,
             locale = Locale.US,
         )
-        assertEquals(180, summary.liveBreakSeconds)
-        assertEquals(180, summary.todayBreakSeconds)
-        assertEquals(180, summary.weekBreakSeconds)
+        assertEquals(180, summary.liveIdleSeconds)
+        assertEquals(180, summary.todayIdleSeconds)
+        assertEquals(180, summary.weekIdleSeconds)
+        assertEquals(0, summary.todayBreakSeconds)
+        assertEquals(0, summary.weekBreakSeconds)
     }
 
     @Test
@@ -715,4 +739,755 @@ class ExampleUnitTest {
         assertEquals(0xFF8B5CF6L, decoded.titleColors[0].colorArgb)
         assertEquals(1_760_000_000_000L, decoded.titleColors[0].updatedAt)
     }
+
+    @Test
+    fun appDefaults_startAtFifteenFiveWithStandardTitle() {
+        val settings = AppSettings()
+        assertEquals(15, settings.workDurationMinutes)
+        assertEquals(5, settings.breakDurationMinutes)
+        assertEquals("Фокус-сессия", settings.workTitle)
+        assertEquals("Перерыв", settings.breakTitle)
+        assertEquals("", settings.sessionDescription)
+        assertTrue(settings.sessionTags.isEmpty())
+
+        val timerState = TimerState()
+        assertEquals(15 * 60, timerState.workDurationSec)
+        assertEquals(5 * 60, timerState.breakDurationSec)
+        assertEquals(15 * 60, timerState.remainingSec)
+        assertEquals(15 * 60, timerState.totalPhaseSec)
+        assertEquals("Фокус-сессия", timerState.workTitle)
+        assertFalse(settings.breakEnabled)
+        assertFalse(timerState.breakEnabled)
+        assertEquals(60, TimerEngine.MIN_LOGGABLE_SESSION_SEC)
+    }
+
+    @Test
+    fun typicalActivityHelper_detectsClustersTemplatesAndRespectsSnoozeOrDismiss() {
+        val dayOne = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 8, 10, 5, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dayTwo = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 9, 10, 15, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nowAtMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 10, 10, 20, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val history = listOf(
+            SessionHistoryEntity(
+                id = 1,
+                title = "Алгоритмы",
+                description = "Задачи на графы",
+                tags = listOf("Учеба"),
+                type = IntervalType.WORK,
+                plannedDurationSec = 30 * 60,
+                actualDurationSec = 28 * 60,
+                startTimeMillis = dayOne,
+                endTimeMillis = dayOne + 28 * 60_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
+                id = 2,
+                title = "Алгоритмы",
+                description = "Деревья отрезков",
+                tags = listOf("Учеба", "Code"),
+                type = IntervalType.WORK,
+                plannedDurationSec = 30 * 60,
+                actualDurationSec = 32 * 60,
+                startTimeMillis = dayTwo,
+                endTimeMillis = dayTwo + 32 * 60_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
+                id = 3,
+                title = "Быстрый фикс",
+                type = IntervalType.WORK,
+                plannedDurationSec = 15 * 60,
+                actualDurationSec = 45, // < 60s must be excluded
+                startTimeMillis = dayTwo + 3_600_000L,
+                endTimeMillis = dayTwo + 3_645_000L,
+                status = SessionStatus.INTERRUPTED,
+            ),
+        )
+        val colorMap = mapOf("алгоритмы" to 0xFF6366F1L)
+
+        val templates = TypicalActivityHelper.buildPastWorkTemplates(
+            history = history,
+            presets = emptyList(),
+            titleColorMap = colorMap,
+        )
+        assertEquals(1, templates.size)
+        assertEquals("Алгоритмы", templates[0].title)
+        assertEquals(30 * 60, templates[0].typicalDurationSec)
+        assertEquals(30, templates[0].avgActualMinutes)
+        assertEquals(10, templates[0].usualHour)
+
+        val profiles = TypicalActivityHelper.analyzeTypicalActivities(
+            history = history,
+            schedules = emptyList(),
+            titleColorMap = colorMap,
+            nowMillis = nowAtMorning,
+        )
+        assertEquals(1, profiles.size)
+        assertEquals(10, profiles[0].suggestedHour)
+        assertFalse(profiles[0].doneToday)
+
+        val suggestion = TypicalActivityHelper.evaluateActiveSuggestion(
+            profiles = profiles,
+            trackingEnabled = true,
+            nowMillis = nowAtMorning,
+            isTimerActive = false,
+        )
+        assertNotNull(suggestion)
+        assertEquals(TypicalActivitySuggestionKind.TIME_WINDOW_DUE, suggestion!!.kind)
+
+        // Snoozed activity should be suppressed until snoozedUntilMillis passes
+        val snoozedSchedules = listOf(
+            ActivityScheduleEntity(
+                normalizedTitle = "алгоритмы",
+                displayTitle = "Алгоритмы",
+                snoozedUntilMillis = nowAtMorning + 30 * 60_000L,
+            )
+        )
+        val snoozedProfiles = TypicalActivityHelper.analyzeTypicalActivities(
+            history = history,
+            schedules = snoozedSchedules,
+            titleColorMap = colorMap,
+            nowMillis = nowAtMorning,
+        )
+        assertNull(
+            TypicalActivityHelper.evaluateActiveSuggestion(
+                profiles = snoozedProfiles,
+                trackingEnabled = true,
+                nowMillis = nowAtMorning,
+            )
+        )
+
+        // Next notification trigger picks explicit snooze wakeup time
+        val nextTrigger = TypicalActivityHelper.computeNextNotificationTriggerMillis(
+            profiles = snoozedProfiles,
+            nowMillis = nowAtMorning,
+        )
+        assertNotNull(nextTrigger)
+        assertEquals(nowAtMorning + 30 * 60_000L, nextTrigger!!.second)
+    }
+
+    @Test
+    fun typicalActivityHelper_ranksTemplatesByTitleTimeAndDuration() {
+        val morningDay = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 8, 9, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val eveningDay1 = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 8, 19, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val eveningDay2 = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 9, 19, 5, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val templates = TypicalActivityHelper.buildPastWorkTemplates(
+            history = listOf(
+                SessionHistoryEntity(
+                    id = 1,
+                    title = "Алгоритмы",
+                    tags = listOf("Code"),
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 50 * 60,
+                    actualDurationSec = 50 * 60,
+                    startTimeMillis = morningDay,
+                    endTimeMillis = morningDay + 50 * 60_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+                SessionHistoryEntity(
+                    id = 2,
+                    title = "Турецкий",
+                    tags = listOf("Языки"),
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 20 * 60,
+                    actualDurationSec = 20 * 60,
+                    startTimeMillis = eveningDay1,
+                    endTimeMillis = eveningDay1 + 20 * 60_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+                SessionHistoryEntity(
+                    id = 3,
+                    title = "Турецкий",
+                    tags = listOf("Языки"),
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 20 * 60,
+                    actualDurationSec = 20 * 60,
+                    startTimeMillis = eveningDay2,
+                    endTimeMillis = eveningDay2 + 20 * 60_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+            ),
+            presets = listOf(
+                PresetEntity(
+                    id = 10,
+                    title = "Глубокий фокус",
+                    workMinutes = 50,
+                    breakMinutes = 10,
+                )
+            ),
+            titleColorMap = emptyMap(),
+        )
+
+        // 1. Time-of-day + duration match around 19:05 & 20 min prioritizes "Турецкий"
+        val rankedByTimeAndDuration = TypicalActivityHelper.rankTemplatesForManualEntry(
+            templates = templates,
+            queryTitle = "",
+            enteredStartMinutesOfDay = 19 * 60 + 5,
+            enteredDurationMinutes = 20,
+        )
+        assertEquals("Турецкий", rankedByTimeAndDuration.first().template.title)
+        assertTrue(rankedByTimeAndDuration.first().matchedByTime)
+        assertTrue(rankedByTimeAndDuration.first().matchedByDuration)
+
+        // 2. Partial title/tag query prioritizes matching template even at another hour
+        val rankedByTitle = TypicalActivityHelper.rankTemplatesForManualEntry(
+            templates = templates,
+            queryTitle = "алго",
+            enteredStartMinutesOfDay = 19 * 60,
+            enteredDurationMinutes = 20,
+        )
+        assertEquals("Алгоритмы", rankedByTitle.first().template.title)
+        assertTrue(rankedByTitle.first().matchedByTitle)
+
+        // 3. Duration match boosts 50-minute template when title is empty and no usual time matches
+        val rankedByDuration = TypicalActivityHelper.rankTemplatesForManualEntry(
+            templates = templates,
+            queryTitle = "",
+            enteredStartMinutesOfDay = 14 * 60,
+            enteredDurationMinutes = 50,
+        )
+        assertTrue(
+            rankedByDuration.first().template.avgActualMinutes == 50 &&
+                rankedByDuration.first().matchedByDuration
+        )
+    }
+
+    @Test
+    fun typicalActivityHelper_reconcilesOverlappingIdleIntervals() {
+        val base = 1_760_000_000_000L
+        fun idle(id: Long, startMin: Int, endMin: Int): SessionHistoryEntity {
+            val start = base + startMin * 60_000L
+            val end = base + endMin * 60_000L
+            val sec = (endMin - startMin) * 60
+            return SessionHistoryEntity(
+                id = id,
+                title = "Простой",
+                type = IntervalType.IDLE,
+                plannedDurationSec = sec,
+                actualDurationSec = sec,
+                startTimeMillis = start,
+                endTimeMillis = end,
+                plannedEndTimeMillis = end,
+                status = SessionStatus.COMPLETED,
+            )
+        }
+
+        // Case 1: Full cover [10m..40m] over IDLE [15m..35m] -> delete id=1
+        val fullCover = TypicalActivityHelper.computeIdleReconciliationPlan(
+            manualStartMillis = base + 10 * 60_000L,
+            manualEndMillis = base + 40 * 60_000L,
+            existingSessions = listOf(idle(1L, 15, 35)),
+        )
+        assertEquals(listOf(1L), fullCover.deleteIds)
+        assertTrue(fullCover.updateItems.isEmpty())
+        assertTrue(fullCover.insertItems.isEmpty())
+        assertEquals(20 * 60, fullCover.trimmedSeconds)
+
+        // Case 2: Left overlap [10m..20m] on IDLE [15m..30m] -> trims right tail [20m..30m]
+        val leftOverlap = TypicalActivityHelper.computeIdleReconciliationPlan(
+            manualStartMillis = base + 10 * 60_000L,
+            manualEndMillis = base + 20 * 60_000L,
+            existingSessions = listOf(idle(2L, 15, 30)),
+        )
+        assertTrue(leftOverlap.deleteIds.isEmpty())
+        assertEquals(1, leftOverlap.updateItems.size)
+        assertEquals(base + 20 * 60_000L, leftOverlap.updateItems[0].startTimeMillis)
+        assertEquals(10 * 60, leftOverlap.updateItems[0].actualDurationSec)
+        assertEquals(5 * 60, leftOverlap.trimmedSeconds)
+
+        // Case 3: Right overlap [20m..35m] on IDLE [10m..30m] -> trims left tail [10m..20m]
+        val rightOverlap = TypicalActivityHelper.computeIdleReconciliationPlan(
+            manualStartMillis = base + 20 * 60_000L,
+            manualEndMillis = base + 35 * 60_000L,
+            existingSessions = listOf(idle(3L, 10, 30)),
+        )
+        assertTrue(rightOverlap.deleteIds.isEmpty())
+        assertEquals(1, rightOverlap.updateItems.size)
+        assertEquals(base + 20 * 60_000L, rightOverlap.updateItems[0].endTimeMillis)
+        assertEquals(10 * 60, rightOverlap.updateItems[0].actualDurationSec)
+        assertEquals(10 * 60, rightOverlap.trimmedSeconds)
+
+        // Case 4: Interior split [20m..40m] on IDLE [10m..50m] -> updates [10m..20m] and inserts [40m..50m]
+        val interiorSplit = TypicalActivityHelper.computeIdleReconciliationPlan(
+            manualStartMillis = base + 20 * 60_000L,
+            manualEndMillis = base + 40 * 60_000L,
+            existingSessions = listOf(idle(4L, 10, 50)),
+        )
+        assertTrue(interiorSplit.deleteIds.isEmpty())
+        assertEquals(1, interiorSplit.updateItems.size)
+        assertEquals(1, interiorSplit.insertItems.size)
+        assertEquals(10 * 60, interiorSplit.updateItems[0].actualDurationSec)
+        assertEquals(base + 20 * 60_000L, interiorSplit.updateItems[0].endTimeMillis)
+        assertEquals(0L, interiorSplit.insertItems[0].id)
+        assertEquals(base + 40 * 60_000L, interiorSplit.insertItems[0].startTimeMillis)
+        assertEquals(10 * 60, interiorSplit.insertItems[0].actualDurationSec)
+        assertEquals(20 * 60, interiorSplit.trimmedSeconds)
+
+        // Case 5: Sub-minute remnants (< 60s) are discarded rather than kept
+        val shortRemnant = TypicalActivityHelper.computeIdleReconciliationPlan(
+            manualStartMillis = base + 10 * 60_000L + 30_000L,
+            manualEndMillis = base + 20 * 60_000L - 40_000L,
+            existingSessions = listOf(idle(5L, 10, 20)),
+        )
+        assertEquals(listOf(5L), shortRemnant.deleteIds)
+        assertTrue(shortRemnant.updateItems.isEmpty())
+        assertTrue(shortRemnant.insertItems.isEmpty())
+    }
+
+    @Test
+    fun backupCodec_roundTripsBreakEnabledAndActivitySchedules() {
+        val payload = BackupPayload(
+            presets = listOf(
+                PresetEntity(
+                    id = 1,
+                    title = "Sprint",
+                    workMinutes = 25,
+                    breakMinutes = 5,
+                    breakEnabled = true,
+                )
+            ),
+            activitySchedules = listOf(
+                ActivityScheduleEntity(
+                    normalizedTitle = "sprint",
+                    displayTitle = "Sprint",
+                    preferredHour = 14,
+                    preferredMinute = 30,
+                    snoozedUntilMillis = 1_760_000_500_000L,
+                    dismissedDateKey = "2026-05-10",
+                    lastNotifiedDateKey = "2026-05-09",
+                    defaultWorkMinutes = 25,
+                )
+            ),
+            settings = AppSettings(
+                breakEnabled = true,
+                trackTypicalActivities = false,
+                activitySnoozeMinutes = 45,
+                dailyFocusGoalMinutes = 180,
+            ),
+        )
+        val decoded = BackupCodec.decode(BackupCodec.encode(payload))
+        assertTrue(decoded.presets[0].breakEnabled)
+        assertTrue(decoded.settings.breakEnabled)
+        assertFalse(decoded.settings.trackTypicalActivities)
+        assertEquals(45, decoded.settings.activitySnoozeMinutes)
+        assertEquals(180, decoded.settings.dailyFocusGoalMinutes)
+        assertEquals(1, decoded.activitySchedules.size)
+        assertEquals(14, decoded.activitySchedules[0].preferredHour)
+        assertEquals(30, decoded.activitySchedules[0].preferredMinute)
+        assertEquals("2026-05-10", decoded.activitySchedules[0].dismissedDateKey)
+    }
+
+    @Test
+    fun dailyFocusGoalHelper_accumulatesTodayWorkPlusLiveSessionAndDetectsGoalReached() {
+        val todayMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 15, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 15, 14, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val yesterday = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 14, 21, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val history = listOf(
+            SessionHistoryEntity(
+                id = 1,
+                title = "Yesterday Focus",
+                type = IntervalType.WORK,
+                plannedDurationSec = 60 * 60,
+                actualDurationSec = 60 * 60,
+                startTimeMillis = yesterday,
+                endTimeMillis = yesterday + 3_600_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
+                id = 2,
+                title = "Morning Deep Work",
+                type = IntervalType.WORK,
+                plannedDurationSec = 50 * 60,
+                actualDurationSec = 50 * 60,
+                startTimeMillis = todayMorning,
+                endTimeMillis = todayMorning + 3_000_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
+                id = 3,
+                title = "Break",
+                type = IntervalType.BREAK,
+                plannedDurationSec = 10 * 60,
+                actualDurationSec = 10 * 60,
+                startTimeMillis = todayMorning + 3_000_000L,
+                endTimeMillis = todayMorning + 3_600_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            SessionHistoryEntity(
+                id = 4,
+                title = "Idle",
+                type = IntervalType.IDLE,
+                plannedDurationSec = 15 * 60,
+                actualDurationSec = 15 * 60,
+                startTimeMillis = todayMorning + 3_600_000L,
+                endTimeMillis = todayMorning + 4_500_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+        )
+
+        // 1. Running WORK session adds live elapsedActiveSec on top of today's 50m logged work
+        val runningProgress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.RUNNING,
+                elapsedActiveSec = 10 * 60 + 25,
+            ),
+            targetMinutes = 120,
+            nowMillis = now,
+        )
+        assertEquals(50 * 60, runningProgress.loggedWorkSeconds)
+        assertEquals(10 * 60 + 25, runningProgress.activeWorkSeconds)
+        assertEquals(60 * 60 + 25, runningProgress.totalFocusSeconds)
+        assertFalse(runningProgress.isGoalReached)
+        assertEquals(50, runningProgress.percentComplete)
+
+        // 2. Paused WORK retains elapsedActiveSec; BREAK or AWAITING_NEXT must NOT add active seconds
+        val pausedProgress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.PAUSED,
+                elapsedActiveSec = 10 * 60,
+            ),
+            targetMinutes = 120,
+            nowMillis = now,
+        )
+        assertEquals(60 * 60, pausedProgress.totalFocusSeconds)
+
+        val awaitingBreakProgress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.AWAITING_NEXT,
+                elapsedActiveSec = 25 * 60,
+            ),
+            targetMinutes = 120,
+            nowMillis = now,
+        )
+        assertEquals(0, awaitingBreakProgress.activeWorkSeconds)
+        assertEquals(50 * 60, awaitingBreakProgress.totalFocusSeconds)
+
+        // 3. Reaching or exceeding the configurable target triggers isGoalReached & bonusSeconds
+        val reachedProgress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.RUNNING,
+                elapsedActiveSec = 85 * 60, // 50m + 85m = 135m vs 120m goal -> +15m bonus
+            ),
+            targetMinutes = 120,
+            nowMillis = now,
+        )
+        assertTrue(reachedProgress.isGoalReached)
+        assertEquals(1f, reachedProgress.progressFraction)
+        assertEquals(0, reachedProgress.remainingSeconds)
+        assertEquals(15 * 60, reachedProgress.bonusSeconds)
+        assertEquals(112, reachedProgress.percentComplete)
+    }
+
+    @Test
+    fun dailyFocusGoalHelper_multiTaskPlan_countsOnlyProductiveAndCapsPerTask() {
+        val converters = Converters()
+        assertEquals(SessionPurpose.RESTFUL, converters.toSessionPurpose(converters.fromSessionPurpose(SessionPurpose.RESTFUL)))
+        assertEquals(SessionPurpose.PRODUCTIVE, converters.toSessionPurpose("INVALID"))
+
+        val todayMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 15, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 15, 16, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val yesterday = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 14, 20, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val goalPlan = listOf(
+            DailyGoalItemEntity(
+                id = 1L,
+                normalizedTitle = "турецкий",
+                displayTitle = "Турецкий",
+                targetMinutes = 30,
+                sortOrder = 0,
+            ),
+            DailyGoalItemEntity(
+                id = 2L,
+                normalizedTitle = "алгоритмы",
+                displayTitle = "Алгоритмы",
+                targetMinutes = 60,
+                sortOrder = 1,
+            ),
+        )
+
+        val history = listOf(
+            // Extra time on Turkish (45m logged vs 30m target -> capped at 30m for plan progress)
+            SessionHistoryEntity(
+                id = 1,
+                title = "Турецкий",
+                type = IntervalType.WORK,
+                purpose = SessionPurpose.PRODUCTIVE,
+                plannedDurationSec = 45 * 60,
+                actualDurationSec = 45 * 60,
+                startTimeMillis = todayMorning,
+                endTimeMillis = todayMorning + 45 * 60_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            // Restful work session MUST NOT count toward daily goal even if it shares the title or is today
+            SessionHistoryEntity(
+                id = 2,
+                title = "Видеоигры",
+                type = IntervalType.WORK,
+                purpose = SessionPurpose.RESTFUL,
+                plannedDurationSec = 90 * 60,
+                actualDurationSec = 90 * 60,
+                startTimeMillis = todayMorning + 3_600_000L,
+                endTimeMillis = todayMorning + 9_000_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+            // Yesterday's Algorithms work resets at midnight
+            SessionHistoryEntity(
+                id = 3,
+                title = "Алгоритмы",
+                type = IntervalType.WORK,
+                purpose = SessionPurpose.PRODUCTIVE,
+                plannedDurationSec = 60 * 60,
+                actualDurationSec = 60 * 60,
+                startTimeMillis = yesterday,
+                endTimeMillis = yesterday + 3_600_000L,
+                status = SessionStatus.COMPLETED,
+            ),
+        )
+
+        // Running live Algorithms for 30m (half of 60m target) + 30m capped Turkish = 60m / 90m (66%)
+        val progress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.RUNNING,
+                workTitle = "алгоритмы",
+                workPurpose = SessionPurpose.PRODUCTIVE,
+                elapsedActiveSec = 30 * 60,
+            ),
+            targetMinutes = 120,
+            goalItems = goalPlan,
+            nowMillis = now,
+        )
+
+        assertTrue(progress.isMultiTaskPlan)
+        assertEquals(2, progress.totalTaskCount)
+        assertEquals(1, progress.completedTaskCount)
+        assertFalse(progress.isGoalReached)
+        assertEquals(45 * 60, progress.loggedWorkSeconds)
+        assertEquals(30 * 60, progress.activeWorkSeconds)
+        assertEquals(75 * 60, progress.totalFocusSeconds)
+        assertEquals(90, progress.targetMinutes)
+        assertEquals(30 * 60, progress.remainingSeconds)
+        assertEquals(66, progress.percentComplete)
+        assertTrue(progress.tasks[0].isCompleted)
+        assertFalse(progress.tasks[1].isCompleted)
+        assertTrue(progress.tasks[1].isLiveActive)
+
+        // Live RESTFUL session must NOT add active seconds to goal progress
+        val restfulLiveProgress = DailyFocusGoalHelper.computeTodayProgress(
+            history = history,
+            timerState = TimerState(
+                phase = TimerPhase.WORK,
+                status = TimerRunStatus.RUNNING,
+                workTitle = "Чтение",
+                workPurpose = SessionPurpose.RESTFUL,
+                elapsedActiveSec = 40 * 60,
+            ),
+            targetMinutes = 120,
+            goalItems = goalPlan,
+            nowMillis = now,
+        )
+        assertEquals(0, restfulLiveProgress.activeWorkSeconds)
+        assertEquals(45 * 60, restfulLiveProgress.totalFocusSeconds)
+    }
+
+    @Test
+    fun dailyFocusGoalHelper_candidatesAndBackup_filterRestfulAndRoundTripMultiTaskPlan() {
+        val candidates = DailyFocusGoalHelper.buildProductiveGoalCandidates(
+            presets = listOf(
+                PresetEntity(id = 1, title = "Глубокий код", workMinutes = 50, breakMinutes = 5, purpose = SessionPurpose.PRODUCTIVE),
+                PresetEntity(id = 2, title = "Сериалы", workMinutes = 40, breakMinutes = 5, purpose = SessionPurpose.RESTFUL),
+            ),
+            history = listOf(
+                SessionHistoryEntity(
+                    id = 10,
+                    title = "Турецкий",
+                    type = IntervalType.WORK,
+                    purpose = SessionPurpose.PRODUCTIVE,
+                    plannedDurationSec = 20 * 60,
+                    actualDurationSec = 20 * 60,
+                    startTimeMillis = 5_000L,
+                    endTimeMillis = 6_200_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+                SessionHistoryEntity(
+                    id = 11,
+                    title = "Прогулка",
+                    type = IntervalType.WORK,
+                    purpose = SessionPurpose.RESTFUL,
+                    plannedDurationSec = 30 * 60,
+                    actualDurationSec = 30 * 60,
+                    startTimeMillis = 7_000L,
+                    endTimeMillis = 9_000_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+            ),
+            titleColorMap = emptyMap(),
+        )
+        assertEquals(listOf("Глубокий код", "Турецкий"), candidates.map { it.displayTitle })
+
+        val payload = BackupPayload(
+            presets = listOf(
+                PresetEntity(id = 1, title = "Отдых с книгой", workMinutes = 25, breakMinutes = 5, purpose = SessionPurpose.RESTFUL),
+            ),
+            history = listOf(
+                SessionHistoryEntity(
+                    id = 2,
+                    title = "Отдых с книгой",
+                    type = IntervalType.WORK,
+                    purpose = SessionPurpose.RESTFUL,
+                    plannedDurationSec = 1500,
+                    actualDurationSec = 1500,
+                    startTimeMillis = 10_000L,
+                    endTimeMillis = 1_510_000L,
+                    status = SessionStatus.COMPLETED,
+                ),
+            ),
+            dailyGoalItems = listOf(
+                DailyGoalItemEntity(
+                    id = 3,
+                    normalizedTitle = "глубокий код",
+                    displayTitle = "Глубокий код",
+                    targetMinutes = 90,
+                    presetId = 1L,
+                    sortOrder = 0,
+                ),
+            ),
+            settings = AppSettings(workPurpose = SessionPurpose.RESTFUL),
+        )
+
+        val decoded = BackupCodec.decode(BackupCodec.encode(payload))
+        assertEquals(SessionPurpose.RESTFUL, decoded.presets[0].purpose)
+        assertEquals(SessionPurpose.RESTFUL, decoded.history[0].purpose)
+        assertEquals(SessionPurpose.RESTFUL, decoded.settings.workPurpose)
+        assertEquals(1, decoded.dailyGoalItems.size)
+        assertEquals("глубокий код", decoded.dailyGoalItems[0].normalizedTitle)
+        assertEquals("Глубокий код", decoded.dailyGoalItems[0].displayTitle)
+        assertEquals(90, decoded.dailyGoalItems[0].targetMinutes)
+    }
+
+    @Test
+    fun settingsQuickNav_resolveActiveSectionTracksScrollAndBottom() {
+        val offsets = mapOf(
+            SettingsSectionKey.GOAL to 120,
+            SettingsSectionKey.OVERLAY to 480,
+            SettingsSectionKey.TRANSITIONS to 1050,
+            SettingsSectionKey.SOUND to 1400,
+            SettingsSectionKey.ACTIVITIES to 1900,
+            SettingsSectionKey.BACKUP to 2450,
+            SettingsSectionKey.PERMISSIONS to 2900,
+        )
+        val maxScroll = 2600
+        val thresholdPx = 96
+
+        assertEquals(
+            SettingsSectionKey.GOAL,
+            resolveActiveSettingsSection(0, maxScroll, offsets, thresholdPx),
+        )
+        assertEquals(
+            SettingsSectionKey.OVERLAY,
+            resolveActiveSettingsSection(420, maxScroll, offsets, thresholdPx),
+        )
+        assertEquals(
+            SettingsSectionKey.SOUND,
+            resolveActiveSettingsSection(1350, maxScroll, offsets, thresholdPx),
+        )
+        assertEquals(
+            SettingsSectionKey.BACKUP,
+            resolveActiveSettingsSection(2400, maxScroll, offsets, thresholdPx),
+        )
+        assertEquals(
+            SettingsSectionKey.PERMISSIONS,
+            resolveActiveSettingsSection(2598, maxScroll, offsets, thresholdPx),
+        )
+    }
+
+    @Test
+    fun backupCodec_preservesDeletedAtMillisForTrashedItems() {
+        val payload = BackupPayload(
+            presets = listOf(
+                PresetEntity(
+                    id = 1,
+                    title = "Active Preset",
+                    workMinutes = 25,
+                    breakMinutes = 5,
+                    deletedAtMillis = null,
+                ),
+                PresetEntity(
+                    id = 2,
+                    title = "Trashed Preset",
+                    workMinutes = 40,
+                    breakMinutes = 10,
+                    deletedAtMillis = 1_760_000_123_000L,
+                ),
+            ),
+            history = listOf(
+                SessionHistoryEntity(
+                    id = 10,
+                    title = "Trashed Session",
+                    type = IntervalType.WORK,
+                    purpose = SessionPurpose.PRODUCTIVE,
+                    plannedDurationSec = 1500,
+                    actualDurationSec = 1500,
+                    startTimeMillis = 1_760_000_000_000L,
+                    endTimeMillis = 1_760_001_500_000L,
+                    status = SessionStatus.COMPLETED,
+                    deletedAtMillis = 1_760_002_000_000L,
+                ),
+            ),
+        )
+        val decoded = BackupCodec.decode(BackupCodec.encode(payload))
+        assertNull(decoded.presets[0].deletedAtMillis)
+        assertEquals(1_760_000_123_000L, decoded.presets[1].deletedAtMillis)
+        assertEquals(1_760_002_000_000L, decoded.history[0].deletedAtMillis)
+    }
 }
+
+
+

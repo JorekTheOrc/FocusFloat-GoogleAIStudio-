@@ -13,25 +13,39 @@ import com.example.FocusFloatApplication
 import com.example.data.backup.BackupCodec
 import com.example.data.backup.BackupPayload
 import com.example.data.backup.ImportMode
+import com.example.data.local.ActivityScheduleEntity
+import com.example.data.local.DailyGoalItemEntity
 import com.example.data.local.PresetEntity
+import com.example.data.local.ScheduledSessionEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.SessionPurpose
+import com.example.data.model.SessionTimingMode
 import com.example.data.model.SoundSourceType
+import com.example.data.model.TitleColorHelper
+import com.example.data.model.TypicalActivityHelper
+import com.example.data.model.TypicalActivityProfile
+import com.example.data.model.TypicalActivitySuggestion
 import com.example.data.repository.AppSettings
 import com.example.data.repository.FocusRepository
 import com.example.data.repository.SettingsRepository
+import com.example.service.ScheduledSessionScheduler
 import com.example.service.SoundAlertManager
 import com.example.service.TimerEngine
 import com.example.service.TimerForegroundService
 import com.example.service.TimerPhase
 import com.example.service.TimerRunStatus
 import com.example.service.TimerState
+import com.example.service.TypicalActivityReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -48,9 +62,11 @@ data class QuickPresetItem(
     val title: String,
     val workMinutes: Int,
     val breakMinutes: Int,
+    val breakEnabled: Boolean = false,
     val breakTitle: String,
     val description: String,
     val tags: List<String>,
+    val purpose: SessionPurpose = SessionPurpose.PRODUCTIVE,
     val source: QuickPresetSource,
     val presetId: Long? = null,
     val isPinned: Boolean = false,
@@ -62,9 +78,11 @@ data class PresetCatalogItem(
     val title: String,
     val workMinutes: Int,
     val breakMinutes: Int,
+    val breakEnabled: Boolean = false,
     val breakTitle: String,
     val description: String,
     val tags: List<String>,
+    val purpose: SessionPurpose = SessionPurpose.PRODUCTIVE,
     val isRecent: Boolean,
     val isPinned: Boolean,
     val isDefault: Boolean = false,
@@ -78,9 +96,11 @@ data class PresetCatalogItem(
             title = title,
             workMinutes = workMinutes,
             breakMinutes = breakMinutes,
+            breakEnabled = breakEnabled,
             breakTitle = breakTitle,
             description = description,
             tags = tags,
+            purpose = purpose,
             isDefault = if (presetId != null) isDefault else false,
             isPinned = isPinned,
             createdAt = if (presetId != null && createdAtMillis > 0L) createdAtMillis else defaultCreatedAtMillis,
@@ -110,7 +130,19 @@ class FocusViewModel(
         initialValue = emptyList(),
     )
 
+    val trashedPresets: StateFlow<List<PresetEntity>> = focusRepository.trashedPresets.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
     val history: StateFlow<List<SessionHistoryEntity>> = focusRepository.history.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val trashedHistory: StateFlow<List<SessionHistoryEntity>> = focusRepository.trashedHistory.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -160,13 +192,103 @@ class FocusViewModel(
         initialValue = emptyList(),
     )
 
+    val activitySchedules: StateFlow<List<ActivityScheduleEntity>> =
+        (focusRepository.activitySchedules ?: flowOf(emptyList())).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val dailyGoalItems: StateFlow<List<DailyGoalItemEntity>> =
+        (focusRepository.dailyGoalItems ?: flowOf(emptyList())).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val scheduledSessions: StateFlow<List<ScheduledSessionEntity>> =
+        (focusRepository.scheduledSessions ?: flowOf(emptyList())).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    private val minuteTicker = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000L)
+        }
+    }
+
+    val typicalActivityProfiles: StateFlow<List<TypicalActivityProfile>> = combine(
+        history,
+        activitySchedules,
+        titleColorMap,
+        minuteTicker,
+    ) { historyList, scheduleList, colorMap, nowMs ->
+        TypicalActivityHelper.analyzeTypicalActivities(
+            history = historyList,
+            schedules = scheduleList,
+            titleColorMap = colorMap,
+            nowMillis = nowMs,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val activeTypicalSuggestion: StateFlow<TypicalActivitySuggestion?> = combine(
+        typicalActivityProfiles,
+        settings,
+        timerState,
+        minuteTicker,
+    ) { profiles, currentSettings, timer, nowMs ->
+        TypicalActivityHelper.evaluateActiveSuggestion(
+            profiles = profiles,
+            trackingEnabled = currentSettings.trackTypicalActivities,
+            nowMillis = nowMs,
+            activeWorkTitle = timer.workTitle,
+            isTimerActive = timer.status == TimerRunStatus.RUNNING || timer.status == TimerRunStatus.PAUSED,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
     val isSoundPlaying: StateFlow<Boolean> = soundAlertManager.isPlaying
+
+    init {
+        viewModelScope.launch {
+            combine(
+                typicalActivityProfiles,
+                settings,
+            ) { profiles, currentSettings ->
+                profiles to currentSettings.trackTypicalActivities
+            }.collect { (profiles, trackingEnabled) ->
+                TypicalActivityReminderScheduler.syncNextReminder(
+                    context = getApplication(),
+                    profiles = profiles,
+                    trackingEnabled = trackingEnabled,
+                )
+            }
+        }
+        viewModelScope.launch {
+            scheduledSessions.collect { sessions ->
+                ScheduledSessionScheduler.syncNextAlarm(
+                    context = getApplication(),
+                    sessions = sessions,
+                )
+            }
+        }
+    }
 
     fun togglePlayPause(context: Context) {
         val current = timerEngine.state.value
         val showOverlay = settings.value.autoShowOverlay &&
             Settings.canDrawOverlays(context) &&
-            current.phase == TimerPhase.WORK &&
+            (current.isStopwatch || current.phase == TimerPhase.WORK) &&
             current.status == TimerRunStatus.IDLE
         if (current.status == TimerRunStatus.IDLE) {
             TimerForegroundService.sendAction(
@@ -224,6 +346,14 @@ class FocusViewModel(
         timerEngine.switchPhase(phase)
     }
 
+    fun setTimingMode(mode: SessionTimingMode) {
+        timerEngine.setTimingMode(mode)
+    }
+
+    fun setStopwatchAlertMinutes(minutes: Int) {
+        timerEngine.setStopwatchAlertMinutes(minutes)
+    }
+
     fun stopSound(context: Context) {
         soundAlertManager.stop()
         if (timerEngine.state.value.isOverlayVisible || timerEngine.state.value.status != TimerRunStatus.IDLE) {
@@ -233,7 +363,7 @@ class FocusViewModel(
 
     fun toggleOverlay(context: Context) {
         if (!Settings.canDrawOverlays(context)) return
-        if (timerEngine.state.value.phase == TimerPhase.BREAK) {
+        if (!timerEngine.state.value.isStopwatch && timerEngine.state.value.phase == TimerPhase.BREAK) {
             if (timerEngine.state.value.isOverlayVisible) {
                 TimerForegroundService.sendAction(context, TimerForegroundService.ACTION_HIDE_OVERLAY)
             }
@@ -245,10 +375,12 @@ class FocusViewModel(
     fun saveSessionSetup(
         workMinutes: Int,
         breakMinutes: Int,
+        breakEnabled: Boolean,
         workTitle: String,
         breakTitle: String,
         description: String,
         tags: List<String>,
+        workPurpose: SessionPurpose = settings.value.workPurpose,
         workColorArgb: Long? = null,
     ) {
         viewModelScope.launch {
@@ -257,6 +389,8 @@ class FocusViewModel(
                 breakMinutes = breakMinutes,
                 workTitle = workTitle,
                 breakTitle = breakTitle,
+                breakEnabled = breakEnabled,
+                workPurpose = workPurpose,
             )
             settingsRepository.setSessionNotes(description, tags)
             focusRepository.recordTagsUsed(tags)
@@ -305,9 +439,11 @@ class FocusViewModel(
             workTitle = item.title,
             workMinutes = item.workMinutes,
             breakMinutes = item.breakMinutes,
+            breakEnabled = item.breakEnabled,
             breakTitle = item.breakTitle,
             description = item.description,
             tags = item.tags,
+            workPurpose = item.purpose,
             preserveExistingNotesIfEmpty = false,
             startImmediately = false,
         )
@@ -328,9 +464,11 @@ class FocusViewModel(
                 title = item.title,
                 workMinutes = item.workMinutes,
                 breakMinutes = item.breakMinutes,
+                breakEnabled = item.breakEnabled,
                 breakTitle = item.breakTitle,
                 description = item.description,
                 tags = item.tags,
+                purpose = item.purpose,
             )
         }
     }
@@ -344,9 +482,11 @@ class FocusViewModel(
             workTitle = item.title,
             workMinutes = item.workMinutes,
             breakMinutes = item.breakMinutes,
+            breakEnabled = item.breakEnabled,
             breakTitle = item.breakTitle,
             description = item.description,
             tags = item.tags,
+            workPurpose = item.purpose,
             preserveExistingNotesIfEmpty = false,
             startImmediately = false,
         )
@@ -367,9 +507,11 @@ class FocusViewModel(
                 title = item.title,
                 workMinutes = item.workMinutes,
                 breakMinutes = item.breakMinutes,
+                breakEnabled = item.breakEnabled,
                 breakTitle = item.breakTitle,
                 description = item.description,
                 tags = item.tags,
+                purpose = item.purpose,
             )
         }
     }
@@ -407,6 +549,47 @@ class FocusViewModel(
         }
     }
 
+    fun deletePresets(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            focusRepository.deletePresets(ids)
+        }
+    }
+
+    fun restorePreset(id: Long) {
+        viewModelScope.launch {
+            focusRepository.restorePreset(id)
+        }
+    }
+
+    fun permanentlyDeletePreset(id: Long) {
+        viewModelScope.launch {
+            focusRepository.permanentlyDeletePreset(id)
+        }
+    }
+
+    fun emptyPresetTrash() {
+        viewModelScope.launch {
+            focusRepository.emptyPresetTrash()
+        }
+    }
+
+    fun addManualHistorySession(session: SessionHistoryEntity, explicitColorArgb: Long? = null) {
+        viewModelScope.launch {
+            focusRepository.saveManualHistorySession(
+                session = session.copy(id = 0L),
+                explicitColorArgb = explicitColorArgb,
+                reconcileIdle = session.type != IntervalType.IDLE,
+            )
+            if (session.type != IntervalType.IDLE) {
+                timerEngine.reconcileLiveIdleWithManualSession(
+                    manualStartMillis = session.startTimeMillis,
+                    manualEndMillis = session.endTimeMillis,
+                )
+            }
+        }
+    }
+
     fun updateHistoryItem(session: SessionHistoryEntity, explicitColorArgb: Long? = null) {
         viewModelScope.launch {
             focusRepository.updateHistoryItem(session, explicitColorArgb)
@@ -419,9 +602,34 @@ class FocusViewModel(
         }
     }
 
+    fun deleteHistoryItems(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            focusRepository.deleteHistoryItems(ids)
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
             focusRepository.clearHistory()
+        }
+    }
+
+    fun restoreHistoryItem(id: Long) {
+        viewModelScope.launch {
+            focusRepository.restoreHistoryItem(id)
+        }
+    }
+
+    fun permanentlyDeleteHistoryItem(id: Long) {
+        viewModelScope.launch {
+            focusRepository.permanentlyDeleteHistoryItem(id)
+        }
+    }
+
+    fun emptyHistoryTrash() {
+        viewModelScope.launch {
+            focusRepository.emptyHistoryTrash()
         }
     }
 
@@ -443,6 +651,30 @@ class FocusViewModel(
         }
     }
 
+    fun setOverlayAutoHide5Sec(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setOverlayAutoHide5Sec(enabled)
+        }
+    }
+
+    fun saveScheduledSession(session: ScheduledSessionEntity, explicitColorArgb: Long? = null) {
+        viewModelScope.launch {
+            focusRepository.saveScheduledSession(session, explicitColorArgb)
+        }
+    }
+
+    fun toggleScheduledSessionEnabled(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            focusRepository.toggleScheduledSessionEnabled(id, enabled)
+        }
+    }
+
+    fun deleteScheduledSession(id: Long) {
+        viewModelScope.launch {
+            focusRepository.deleteScheduledSession(id)
+        }
+    }
+
     fun setAutoStartBreakAfterWork(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setAutoStartBreakAfterWork(enabled)
@@ -453,6 +685,129 @@ class FocusViewModel(
         viewModelScope.launch {
             settingsRepository.setAutoStartWorkAfterBreak(enabled)
         }
+    }
+
+    fun setTrackTypicalActivities(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setTrackTypicalActivities(enabled)
+        }
+    }
+
+    fun setActivitySnoozeMinutes(minutes: Int) {
+        viewModelScope.launch {
+            settingsRepository.setActivitySnoozeMinutes(minutes)
+        }
+    }
+
+    fun setDailyFocusGoalMinutes(minutes: Int) {
+        viewModelScope.launch {
+            settingsRepository.setDailyFocusGoalMinutes(minutes)
+        }
+    }
+
+    fun saveDailyGoalPlan(items: List<DailyGoalItemEntity>) {
+        viewModelScope.launch {
+            focusRepository.replaceDailyGoalPlan(items)
+        }
+    }
+
+    fun loadGoalTaskIntoTimer(taskTitle: String, remainingOrTargetMinutes: Int) {
+        val key = TitleColorHelper.normalizeTitleKey(taskTitle)
+        val matchedPreset = presets.value.firstOrNull {
+            TitleColorHelper.normalizeTitleKey(it.title) == key && it.purpose == SessionPurpose.PRODUCTIVE
+        }
+        val matchedHistory = history.value
+            .filter {
+                it.type == IntervalType.WORK &&
+                    it.purpose == SessionPurpose.PRODUCTIVE &&
+                    TitleColorHelper.normalizeTitleKey(it.title) == key
+            }
+            .maxByOrNull { it.startTimeMillis }
+
+        val workMinutes = (matchedPreset?.workMinutes ?: remainingOrTargetMinutes).coerceIn(1, 180)
+        timerEngine.applySessionSetup(
+            workTitle = matchedPreset?.title ?: taskTitle,
+            workMinutes = workMinutes,
+            breakMinutes = matchedPreset?.breakMinutes ?: settings.value.breakDurationMinutes,
+            breakEnabled = matchedPreset?.breakEnabled ?: false,
+            breakTitle = matchedPreset?.breakTitle ?: settings.value.breakTitle,
+            description = matchedPreset?.description ?: matchedHistory?.description.orEmpty(),
+            tags = matchedPreset?.tags ?: matchedHistory?.tags.orEmpty(),
+            workPurpose = SessionPurpose.PRODUCTIVE,
+            preserveExistingNotesIfEmpty = false,
+            startImmediately = false,
+        )
+    }
+
+    fun saveActivitySchedule(
+        normalizedTitle: String,
+        displayTitle: String,
+        preferredHour: Int?,
+        preferredMinute: Int,
+        defaultWorkMinutes: Int,
+    ) {
+        viewModelScope.launch {
+            focusRepository.saveActivitySchedule(
+                normalizedTitle = normalizedTitle,
+                displayTitle = displayTitle,
+                preferredHour = preferredHour,
+                preferredMinute = preferredMinute,
+                defaultWorkMinutes = defaultWorkMinutes,
+            )
+        }
+    }
+
+    fun snoozeTypicalActivity(profile: TypicalActivityProfile, minutes: Int = settings.value.activitySnoozeMinutes) {
+        val safeMinutes = minutes.coerceIn(5, 240)
+        viewModelScope.launch {
+            focusRepository.snoozeActivity(
+                normalizedTitle = profile.normalizedTitle,
+                displayTitle = profile.displayTitle,
+                untilMillis = System.currentTimeMillis() + safeMinutes * 60_000L,
+                defaultWorkMinutes = profile.typicalWorkMinutes,
+            )
+        }
+    }
+
+    fun dismissTypicalActivityToday(profile: TypicalActivityProfile) {
+        viewModelScope.launch {
+            focusRepository.dismissActivityForToday(
+                normalizedTitle = profile.normalizedTitle,
+                displayTitle = profile.displayTitle,
+                dateKey = TypicalActivityHelper.dateKeyFor(),
+                defaultWorkMinutes = profile.typicalWorkMinutes,
+            )
+        }
+    }
+
+    fun clearActivitySchedule(normalizedTitle: String) {
+        viewModelScope.launch {
+            focusRepository.clearActivitySchedule(normalizedTitle)
+        }
+    }
+
+    fun startTypicalActivitySuggestion(context: Context, profile: TypicalActivityProfile) {
+        val presetMatch = presets.value.firstOrNull {
+            TitleColorHelper.normalizeTitleKey(it.title) == profile.normalizedTitle
+        }
+        timerEngine.applySessionSetup(
+            workTitle = profile.displayTitle,
+            workMinutes = profile.typicalWorkMinutes,
+            breakMinutes = presetMatch?.breakMinutes ?: settings.value.breakDurationMinutes,
+            breakEnabled = presetMatch?.breakEnabled ?: false,
+            breakTitle = presetMatch?.breakTitle ?: settings.value.breakTitle,
+            description = profile.typicalDescription,
+            tags = profile.typicalTags,
+            workPurpose = profile.purpose,
+            preserveExistingNotesIfEmpty = false,
+            startImmediately = false,
+        )
+        val showOverlay = settings.value.autoShowOverlay && Settings.canDrawOverlays(context)
+        TimerForegroundService.sendAction(
+            context = context,
+            action = TimerForegroundService.ACTION_START_TIMER,
+            showOverlay = showOverlay,
+        )
     }
 
     fun setSoundSourceType(type: SoundSourceType) {
@@ -503,9 +858,11 @@ class FocusViewModel(
                             title = session.title,
                             workMinutes = workMins,
                             breakMinutes = matchingPreset?.breakMinutes ?: settings.breakDurationMinutes,
+                            breakEnabled = matchingPreset?.breakEnabled ?: false,
                             breakTitle = matchingPreset?.breakTitle ?: settings.breakTitle,
                             description = session.description,
                             tags = session.tags,
+                            purpose = session.purpose,
                             source = QuickPresetSource.RECENT,
                             presetId = matchingPreset?.id,
                             isPinned = matchingPreset?.isPinned == true,
@@ -526,9 +883,11 @@ class FocusViewModel(
                             title = preset.title,
                             workMinutes = preset.workMinutes,
                             breakMinutes = preset.breakMinutes,
+                            breakEnabled = preset.breakEnabled,
                             breakTitle = preset.breakTitle,
                             description = preset.description,
                             tags = preset.tags,
+                            purpose = preset.purpose,
                             source = QuickPresetSource.PINNED,
                             presetId = preset.id,
                             isPinned = true,
@@ -602,9 +961,11 @@ class FocusViewModel(
                         title = preset.title,
                         workMinutes = preset.workMinutes,
                         breakMinutes = preset.breakMinutes,
+                        breakEnabled = preset.breakEnabled,
                         breakTitle = preset.breakTitle,
                         description = preset.description,
                         tags = preset.tags,
+                        purpose = preset.purpose,
                         isRecent = recentMatch != null,
                         isPinned = preset.isPinned,
                         isDefault = preset.isDefault,
@@ -627,9 +988,11 @@ class FocusViewModel(
                             title = recent.session.title,
                             workMinutes = recent.workMinutes,
                             breakMinutes = breakFallback?.breakMinutes ?: settings.breakDurationMinutes,
+                            breakEnabled = breakFallback?.breakEnabled ?: false,
                             breakTitle = breakFallback?.breakTitle ?: settings.breakTitle,
                             description = recent.session.description,
                             tags = recent.session.tags,
+                            purpose = recent.session.purpose,
                             isRecent = true,
                             isPinned = false,
                             isDefault = false,
