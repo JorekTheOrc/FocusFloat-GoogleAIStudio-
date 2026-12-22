@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -109,6 +111,7 @@ import com.example.data.model.SoundSourceType
 import com.example.data.model.TypicalActivityProfile
 import com.example.data.repository.AppSettings
 import com.example.service.FloatingTimerOverlayCard
+import com.example.service.ScreenActivityMonitor
 import com.example.service.TimerPhase
 import com.example.service.TimerRunStatus
 import com.example.service.TimerState
@@ -244,6 +247,12 @@ fun SettingsScreen(
     var hasNotificationPerm by remember { mutableStateOf(checkNotificationPermission(context)) }
     var isIgnoringBattery by remember { mutableStateOf(checkBatteryIgnored(context)) }
     var hasExactAlarmPerm by remember { mutableStateOf(checkExactAlarmPermission(context)) }
+    var hasAccessibilityPerm by remember {
+        mutableStateOf(ScreenActivityMonitor.isAccessibilityServiceEnabled(context))
+    }
+    val liveAccessibilityConnected by ScreenActivityMonitor.accessibilityConnected.collectAsState()
+    val hasAccessibilityEnabled = hasAccessibilityPerm || liveAccessibilityConnected
+    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
 
     var pendingImportPayload by remember { mutableStateOf<BackupPayload?>(null) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -254,6 +263,7 @@ fun SettingsScreen(
         hasNotificationPerm = checkNotificationPermission(context)
         isIgnoringBattery = checkBatteryIgnored(context)
         hasExactAlarmPerm = checkExactAlarmPermission(context)
+        hasAccessibilityPerm = ScreenActivityMonitor.isAccessibilityServiceEnabled(context)
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -613,6 +623,13 @@ fun SettingsScreen(
                     onCheckedChange = onOverlayAutoHide5SecChange,
                     testTag = "auto_hide_5sec_switch",
                 )
+
+                if (settings.overlayAutoHide5Sec) {
+                    OverlayWakeStatusCard(
+                        hasAccessibilityEnabled = hasAccessibilityEnabled,
+                        onEnableClick = { showAccessibilityDisclosure = true },
+                    )
+                }
             }
 
             // 2. Auto Transitions
@@ -984,6 +1001,14 @@ fun SettingsScreen(
                     onClick = { openExactAlarmSettings(context) },
                     testTag = "perm_exact_alarm_button",
                 )
+                PermissionRow(
+                    icon = Icons.Rounded.TouchApp,
+                    title = stringResource(R.string.perm_accessibility_title),
+                    subtitle = stringResource(R.string.perm_accessibility_desc),
+                    granted = hasAccessibilityEnabled,
+                    onClick = { showAccessibilityDisclosure = true },
+                    testTag = "perm_accessibility_button",
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1092,6 +1117,127 @@ fun SettingsScreen(
             onSavePlan = onSaveDailyGoalPlan,
         )
     }
+    if (showAccessibilityDisclosure) {
+        AccessibilityDisclosureDialog(
+            onConfirm = {
+                showAccessibilityDisclosure = false
+                openAccessibilitySettings(context)
+            },
+            onDismiss = { showAccessibilityDisclosure = false },
+        )
+    }
+}
+
+@Composable
+internal fun OverlayWakeStatusCard(
+    hasAccessibilityEnabled: Boolean,
+    onEnableClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (hasAccessibilityEnabled) {
+            BreakEmerald.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasAccessibilityEnabled) {
+                BreakEmerald.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("overlay_wake_status_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (hasAccessibilityEnabled) {
+                        Icons.Rounded.CheckCircle
+                    } else {
+                        Icons.Rounded.TouchApp
+                    },
+                    contentDescription = null,
+                    tint = if (hasAccessibilityEnabled) {
+                        BreakEmerald
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (hasAccessibilityEnabled) {
+                            R.string.settings_overlay_wake_active
+                        } else {
+                            R.string.settings_overlay_wake_fallback
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasAccessibilityEnabled) {
+                        BreakEmerald
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            if (!hasAccessibilityEnabled) {
+                TextButton(
+                    onClick = onEnableClick,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .minimumInteractiveComponentSize()
+                        .testTag("overlay_wake_enable_btn"),
+                ) {
+                    Text(stringResource(R.string.settings_overlay_wake_setup_cta))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AccessibilityDisclosureDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_accessibility_disclosure_title)) },
+        text = {
+            Text(
+                text = stringResource(R.string.settings_accessibility_disclosure_body),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("accessibility_disclosure_confirm_btn"),
+            ) {
+                Text(stringResource(R.string.settings_accessibility_disclosure_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("accessibility_disclosure_cancel_btn"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        modifier = Modifier.testTag("accessibility_disclosure_dialog"),
+    )
 }
 
 @Composable
@@ -1173,7 +1319,7 @@ private fun SoundOptionRow(
 }
 
 @Composable
-private fun PermissionRow(
+internal fun PermissionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1233,7 +1379,9 @@ private fun PermissionRow(
         } else {
             FilledTonalButton(
                 onClick = onClick,
-                modifier = Modifier.testTag(testTag),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag(testTag),
             ) {
                 Text(stringResource(R.string.perm_required))
             }
@@ -1304,6 +1452,13 @@ private fun openExactAlarmSettings(context: Context) {
         }
         runCatching { context.startActivity(intent) }
     }
+}
+
+private fun openAccessibilitySettings(context: Context) {
+    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 private fun resolveDisplayName(context: Context, uri: Uri): String {

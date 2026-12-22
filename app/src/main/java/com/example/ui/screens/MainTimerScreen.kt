@@ -130,13 +130,16 @@ import com.example.ui.components.ActivityScheduleTimeDialog
 import com.example.ui.components.ClearFieldTrailingIcon
 import com.example.ui.components.DailyFocusGoalCard
 import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
 import com.example.ui.components.SessionPurposeBadge
 import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.formatDurationHm
 import com.example.ui.components.formatGoalDuration
 import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.parseDurationMinutes
 import com.example.ui.components.rememberFullTextPreviewTrigger
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.AlertCoral
@@ -505,11 +508,13 @@ fun MainTimerScreen(
                 val overlayTint = when {
                     !hasOverlayPermission -> AlertCoral
                     timerState.isOverlayVisible -> accentColor
+                    timerState.isOverlayAutoHiddenStandby -> accentColor.copy(alpha = 0.85f)
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 val overlayContainer = when {
                     !hasOverlayPermission -> AlertCoral.copy(alpha = 0.16f)
                     timerState.isOverlayVisible -> accentColor.copy(alpha = 0.20f)
+                    timerState.isOverlayAutoHiddenStandby -> accentColor.copy(alpha = 0.11f)
                     else -> MaterialTheme.colorScheme.surfaceContainerHigh
                 }
                 FilledTonalIconButton(
@@ -1328,36 +1333,40 @@ fun MultiWordTagEditor(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+        OutlinedTextField(
+            value = tagInput,
+            onValueChange = { tagInput = it },
+            label = { Text(stringResource(R.string.session_tag_input_label)) },
+            singleLine = true,
+            trailingIcon = {
+                ClearFieldTrailingIcon(
+                    text = tagInput,
+                    onClear = { tagInput = "" },
+                    testTag = "tag_input_field_clear",
+                )
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { addTag(tagInput) }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tag_input_field"),
+        )
+        FilledTonalButton(
+            enabled = tagInput.isNotBlank(),
+            onClick = { addTag(tagInput) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("add_tag_button"),
         ) {
-            OutlinedTextField(
-                value = tagInput,
-                onValueChange = { tagInput = it },
-                label = { Text(stringResource(R.string.session_tag_input_label)) },
-                singleLine = true,
-                trailingIcon = {
-                    ClearFieldTrailingIcon(
-                        text = tagInput,
-                        onClear = { tagInput = "" },
-                        testTag = "tag_input_field_clear",
-                    )
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { addTag(tagInput) }),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("tag_input_field"),
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
-            FilledTonalButton(
-                enabled = tagInput.isNotBlank(),
-                onClick = { addTag(tagInput) },
-                modifier = Modifier.testTag("add_tag_button"),
-            ) {
-                Text(stringResource(R.string.session_tag_add))
-            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.session_tag_add))
         }
 
         if (filteredSuggestions.isNotEmpty()) {
@@ -2104,76 +2113,81 @@ fun DurationStepperRow(
     max: Int,
     accent: Color,
     onMinutesChange: (Int) -> Unit,
+    fieldTestTag: String = "duration_hm_input",
+    dialButtonTestTag: String = "duration_hm_dial_button",
 ) {
-    var textValue by remember { mutableStateOf(minutes.toString()) }
+    var textValue by remember { mutableStateOf(formatDurationHm(minutes)) }
     LaunchedEffect(minutes) {
-        if (textValue.toIntOrNull() != minutes) {
-            textValue = minutes.toString()
+        if (parseDurationMinutes(textValue) != minutes) {
+            textValue = formatDurationHm(minutes)
         }
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val parsed = parseDurationMinutes(textValue)
+    val isError = parsed == null || parsed !in min..max
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
+        DurationHmField(
+            value = textValue,
+            onValueChange = { raw ->
+                textValue = raw
+                val p = parseDurationMinutes(raw)
+                if (p != null && p in min..max) {
+                    onMinutesChange(p)
+                }
+            },
+            label = label,
+            dialTitle = label,
+            minMinutes = min,
+            maxMinutes = max,
+            isError = isError,
+            fieldTestTag = fieldTestTag,
+            dialButtonTestTag = dialButtonTestTag,
+            onDone = {
+                val resolved = (parseDurationMinutes(textValue) ?: minutes).coerceIn(min, max)
+                textValue = formatDurationHm(resolved)
+                onMinutesChange(resolved)
+            },
+            modifier = Modifier.onFocusChanged { focusState ->
+                if (!focusState.isFocused) {
+                    val resolved = (parseDurationMinutes(textValue) ?: minutes).coerceIn(min, max)
+                    textValue = formatDurationHm(resolved)
+                    onMinutesChange(resolved)
+                }
+            },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(
-                onClick = { onMinutesChange((minutes - 5).coerceAtLeast(min)) },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { raw ->
-                    val digits = raw.filter { it.isDigit() }.take(3)
-                    textValue = digits
-                    val parsed = digits.toIntOrNull()
-                    if (parsed != null) {
-                        val clamped = parsed.coerceIn(min, max)
-                        onMinutesChange(clamped)
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        val parsed = textValue.toIntOrNull()
-                        val resolved = (parsed ?: min).coerceIn(min, max)
-                        textValue = resolved.toString()
-                        onMinutesChange(resolved)
-                    }
-                ),
-                modifier = Modifier
-                    .width(72.dp)
-                    .padding(horizontal = 4.dp)
-                    .onFocusChanged { focusState ->
-                        if (!focusState.isFocused) {
-                            val parsed = textValue.toIntOrNull()
-                            val resolved = (parsed ?: minutes).coerceIn(min, max)
-                            textValue = resolved.toString()
-                            onMinutesChange(resolved)
-                        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            listOf(-15, -5, 5, 15).forEach { delta ->
+                val enabled = if (delta < 0) minutes > min else minutes < max
+                FilledTonalButton(
+                    enabled = enabled,
+                    onClick = {
+                        val next = (minutes + delta).coerceIn(min, max)
+                        textValue = formatDurationHm(next)
+                        onMinutesChange(next)
                     },
-            )
-            FilledTonalIconButton(
-                onClick = { onMinutesChange((minutes + 5).coerceAtMost(max)) },
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = accent.copy(alpha = 0.16f),
-                    contentColor = accent,
-                ),
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (delta > 0) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (delta > 0) accent else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = if (delta > 0) "+${delta}m" else "${delta}m",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }

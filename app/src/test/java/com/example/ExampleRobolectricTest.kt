@@ -1,6 +1,13 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -33,19 +40,34 @@ import com.example.data.repository.SettingsRepository
 import com.example.service.CalendarScheduleHelper
 import com.example.service.ClockProvider
 import com.example.service.FloatingTimerOverlayCard
+import com.example.service.OverlayVisibilityMode
+import com.example.service.ScreenActivityAction
+import com.example.service.ScreenActivitySource
+import com.example.service.ScreenActivityTracker
 import com.example.service.SoundAlertManager
 import com.example.service.TimerEngine
 import com.example.service.TimerForegroundService
 import com.example.service.TimerPhase
 import com.example.service.TimerRunStatus
 import com.example.service.TimerState
+import androidx.compose.runtime.mutableStateListOf
+import com.example.data.model.DailyGoalTaskCandidate
 import com.example.ui.PresetCatalogItem
+import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
 import com.example.ui.components.HistoryTrashModalDialog
 import com.example.ui.components.PresetsTrashModalDialog
 import com.example.ui.components.SessionPurposeSelector
+import com.example.ui.components.TimeOfDayField
+import com.example.ui.components.formatDurationHm
+import com.example.ui.components.parseDurationMinutes
+import com.example.ui.screens.AccessibilityDisclosureDialog
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.MultiWordTagEditor
+import com.example.ui.screens.OverlayWakeStatusCard
+import com.example.ui.screens.PermissionRow
 import com.example.ui.screens.PresetsScreen
 import com.example.ui.theme.FocusFloatTheme
 import kotlinx.coroutines.flow.first
@@ -360,6 +382,7 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("filter_all").performClick()
         composeRule.onNodeWithTag("history_lazy_list")
             .performScrollToNode(hasTestTag("delete_history_1"))
         composeRule.onNodeWithTag("delete_history_1").performClick()
@@ -426,6 +449,7 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("filter_all").performClick()
         composeRule.onNodeWithTag("history_lazy_list")
             .performScrollToNode(hasTestTag("history_item_1"))
         composeRule.onNodeWithTag("history_item_1")
@@ -858,5 +882,278 @@ class ExampleRobolectricTest {
         assertEquals(SessionTimingMode.STOPWATCH, decoded.scheduledSessions.first().timingMode)
         assertEquals(45, decoded.scheduledSessions.first().stopwatchAlertMinutes)
         assertEquals(ScheduleRepeatType.WEEKDAYS, decoded.scheduledSessions.first().repeatType)
+    }
+
+    @Test
+    fun `screen activity tracker wakes auto-hidden overlay on touch and keeps manual dismiss hidden`() {
+        var nowMs = 1_000L
+        val tracker = ScreenActivityTracker(uptimeMsProvider = { nowMs })
+
+        // Hidden manually at start -> activity ignored
+        assertEquals(OverlayVisibilityMode.HIDDEN_MANUAL, tracker.mode.value)
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+
+        // Overlay shown -> external taps & swipes reset inactivity timer (with 200ms debounce)
+        tracker.onShown()
+        assertEquals(OverlayVisibilityMode.VISIBLE, tracker.mode.value)
+        nowMs += 250L
+        assertEquals(
+            ScreenActivityAction.RESET_INACTIVITY_TIMER,
+            tracker.recordScreenActivity(ScreenActivitySource.OUTSIDE_TOUCH),
+        )
+        nowMs += 50L
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+        nowMs += 200L
+        assertEquals(
+            ScreenActivityAction.RESET_INACTIVITY_TIMER,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+
+        // 5s inactivity -> enters standby; events within 400ms cooldown do not self-wake
+        nowMs += 5_000L
+        tracker.onAutoHidden()
+        assertEquals(OverlayVisibilityMode.AUTO_HIDDEN_STANDBY, tracker.mode.value)
+        nowMs += 100L
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+
+        // Screen off ignores signals while preserving standby until screen turns on
+        nowMs += 500L
+        tracker.onScreenInteractiveChanged(false)
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+        tracker.onScreenInteractiveChanged(true)
+
+        // Touch / movement after cooldown wakes overlay
+        assertEquals(
+            ScreenActivityAction.WAKE_OVERLAY,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+        tracker.onShown()
+        assertEquals(OverlayVisibilityMode.VISIBLE, tracker.mode.value)
+
+        // Manual hide prevents screen taps from reopening overlay
+        tracker.onManuallyHidden()
+        assertEquals(OverlayVisibilityMode.HIDDEN_MANUAL, tracker.mode.value)
+        nowMs += 1_000L
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.OUTSIDE_TOUCH),
+        )
+        assertEquals(
+            ScreenActivityAction.IGNORED,
+            tracker.recordScreenActivity(ScreenActivitySource.ACCESSIBILITY),
+        )
+    }
+
+    @Test
+    fun `settings wake status card opens accessibility disclosure dialog and enforces 48dp touch target`() {
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                var showDialog by remember { mutableStateOf(false) }
+                Column {
+                    OverlayWakeStatusCard(
+                        hasAccessibilityEnabled = false,
+                        onEnableClick = { showDialog = true },
+                    )
+                    PermissionRow(
+                        icon = Icons.Rounded.TouchApp,
+                        title = "Screen Touch & Swipe Wake",
+                        subtitle = "Wakes auto-hidden overlay",
+                        granted = false,
+                        onClick = { showDialog = true },
+                        testTag = "perm_accessibility_button",
+                    )
+                }
+                if (showDialog) {
+                    AccessibilityDisclosureDialog(
+                        onConfirm = { showDialog = false },
+                        onDismiss = { showDialog = false },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("overlay_wake_status_card").assertIsDisplayed()
+        val permBtn = composeRule.onNodeWithTag("perm_accessibility_button")
+        permBtn.assertIsDisplayed()
+        val bounds = permBtn.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top >= 48.dp)
+
+        composeRule.onNodeWithTag("overlay_wake_enable_btn").performClick()
+        composeRule.onNodeWithTag("accessibility_disclosure_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("accessibility_disclosure_cancel_btn").performClick()
+        composeRule.onNodeWithTag("accessibility_disclosure_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun `parseDurationMinutes and formatDurationHm handle flexible formats`() {
+        assertEquals("01h 30m", formatDurationHm(90))
+        assertEquals("00h 45m", formatDurationHm(45))
+        assertEquals("00h 00m", formatDurationHm(0))
+
+        assertEquals(90, parseDurationMinutes("01h 30m"))
+        assertEquals(90, parseDurationMinutes("1h30m"))
+        assertEquals(90, parseDurationMinutes("1ч 30м"))
+        assertEquals(90, parseDurationMinutes("1ч30"))
+        assertEquals(120, parseDurationMinutes("2h"))
+        assertEquals(120, parseDurationMinutes("2ч"))
+        assertEquals(45, parseDurationMinutes("45m"))
+        assertEquals(45, parseDurationMinutes("45м"))
+        assertEquals(90, parseDurationMinutes("1:30"))
+        assertEquals(90, parseDurationMinutes("90"))
+
+        assertEquals(null, parseDurationMinutes(""))
+        assertEquals(null, parseDurationMinutes("1h 75m"))
+        assertEquals(null, parseDurationMinutes("abc"))
+    }
+
+    @Test
+    fun `multi word tag editor places full width add button below tag input`() {
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                val tags = remember { mutableStateListOf<String>() }
+                MultiWordTagEditor(
+                    tags = tags,
+                    tagHistory = emptyList(),
+                    onRenameTagEverywhere = { _, _ -> },
+                )
+            }
+        }
+
+        val inputBounds = composeRule.onNodeWithTag("tag_input_field").getUnclippedBoundsInRoot()
+        val addBtnBounds = composeRule.onNodeWithTag("add_tag_button").getUnclippedBoundsInRoot()
+        assertTrue(addBtnBounds.top >= inputBounds.bottom)
+        assertEquals(inputBounds.width.value, addBtnBounds.width.value, 2f)
+    }
+
+    @Test
+    fun `history header shows icon only backup clear and trash buttons with long press descriptions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val trashDesc = context.getString(R.string.header_action_trash_desc)
+        val now = System.currentTimeMillis()
+        val session = SessionHistoryEntity(
+            id = 1L,
+            title = "Focus Block",
+            type = IntervalType.WORK,
+            purpose = SessionPurpose.PRODUCTIVE,
+            plannedDurationSec = 1500,
+            actualDurationSec = 1500,
+            startTimeMillis = now - 1_500_000L,
+            endTimeMillis = now,
+            status = SessionStatus.COMPLETED,
+        )
+
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                FullTextPreviewHost {
+                    HistoryScreen(
+                        sessions = listOf(session),
+                        trashedSessions = emptyList(),
+                        presets = emptyList(),
+                        tagHistory = emptyList(),
+                        titleColors = emptyList(),
+                        titleColorMap = emptyMap(),
+                        nonWorkSinceMillis = 0L,
+                        onUpdateSession = { _, _ -> },
+                        onDeleteSession = {},
+                        onClearHistory = {},
+                        onRenameTagEverywhere = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        val importBounds = composeRule.onNodeWithTag("history_import_json_button").getUnclippedBoundsInRoot()
+        val exportBounds = composeRule.onNodeWithTag("history_export_json_button").getUnclippedBoundsInRoot()
+        val clearBounds = composeRule.onNodeWithTag("clear_history_button").getUnclippedBoundsInRoot()
+        val trashBounds = composeRule.onNodeWithTag("history_trash_button").getUnclippedBoundsInRoot()
+
+        assertTrue(importBounds.left < exportBounds.left)
+        assertTrue(exportBounds.left < clearBounds.left)
+        assertTrue(clearBounds.left < trashBounds.left)
+
+        composeRule.onNodeWithTag("history_trash_button").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("full_text_preview_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("full_text_preview_body").assertTextContains(trashDesc)
+    }
+
+    @Test
+    fun `duration and time fields open M3 clock dial dialogs`() {
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                var dur by remember { mutableStateOf("00h 45m") }
+                var start by remember { mutableStateOf("09:00") }
+                Column {
+                    DurationHmField(
+                        value = dur,
+                        onValueChange = { dur = it },
+                        label = "Plan",
+                        dialTitle = "Pick duration",
+                        minMinutes = 1,
+                        maxMinutes = 180,
+                        fieldTestTag = "test_dur_input",
+                        dialButtonTestTag = "test_dur_dial",
+                    )
+                    TimeOfDayField(
+                        value = start,
+                        onValueChange = { start = it },
+                        label = "Start",
+                        dialTitle = "Pick start",
+                        fieldTestTag = "test_time_input",
+                        dialButtonTestTag = "test_time_dial",
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("test_dur_dial").performClick()
+        composeRule.onNodeWithTag("duration_dial_picker_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("duration_dial_picker_confirm").performClick()
+        composeRule.onNodeWithTag("duration_dial_picker_dialog").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("test_time_dial").performClick()
+        composeRule.onNodeWithTag("time_dial_picker_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("time_dial_picker_confirm").performClick()
+        composeRule.onNodeWithTag("time_dial_picker_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun `daily goal dialog starts empty and adds candidate on tap`() {
+        val candidate = DailyGoalTaskCandidate(
+            normalizedTitle = "deep work",
+            displayTitle = "Deep Work",
+            suggestedMinutes = 50,
+            presetId = 1L,
+        )
+        var savedPlanSize = -1
+
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                DailyFocusGoalConfigDialog(
+                    currentTargetMinutes = 60,
+                    currentGoalItems = emptyList(),
+                    productiveCandidates = listOf(candidate),
+                    onDismiss = {},
+                    onSaveMinutes = {},
+                    onSavePlan = { savedPlanSize = it.size },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("daily_goal_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithTag("goal_candidate_deep work").performClick()
+        composeRule.onNodeWithTag("save_daily_goal_button").performClick()
+        assertEquals(1, savedPlanSize)
     }
 }

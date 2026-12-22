@@ -374,6 +374,10 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 onRenameTagEverywhere = { oldTag, newTag ->
                                     viewModel.renameTagEverywhere(oldTag, newTag)
                                 },
+                                onExportBackup = { viewModel.exportBackupToJson() },
+                                onImportBackup = { payload, mode ->
+                                    viewModel.importBackupFromPayload(payload, mode)
+                                },
                             )
                         }
 

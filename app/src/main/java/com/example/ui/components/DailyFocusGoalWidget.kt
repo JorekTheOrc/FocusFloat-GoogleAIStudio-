@@ -443,7 +443,7 @@ fun DailyFocusGoalConfigDialog(
                         localKey = "${item.normalizedTitle}_$index",
                         normalizedTitle = item.normalizedTitle,
                         displayTitle = item.displayTitle,
-                        minutesText = item.targetMinutes.toString(),
+                        minutesText = formatDurationHm(item.targetMinutes),
                         presetId = item.presetId,
                     )
                 )
@@ -452,23 +452,17 @@ fun DailyFocusGoalConfigDialog(
     }
 
     var customTitle by remember { mutableStateOf("") }
-    var customMinutesText by remember { mutableStateOf("30") }
+    var customDurationText by remember { mutableStateOf(formatDurationHm(30)) }
 
-    var hoursText by remember(currentTargetMinutes) {
-        mutableStateOf((currentTargetMinutes / 60).toString())
-    }
-    var minutesText by remember(currentTargetMinutes) {
-        mutableStateOf((currentTargetMinutes % 60).toString())
+    var scalarDurationText by remember(currentTargetMinutes) {
+        mutableStateOf(formatDurationHm(currentTargetMinutes))
     }
 
-    val parsedHours = hoursText.toIntOrNull() ?: 0
-    val parsedMinutes = minutesText.toIntOrNull() ?: 0
-    val totalScalarMinutes = parsedHours * 60 + parsedMinutes
-    val isScalarValid = (hoursText.isNotEmpty() || minutesText.isNotEmpty()) &&
-        totalScalarMinutes in DailyFocusGoalHelper.MIN_GOAL_MINUTES..DailyFocusGoalHelper.MAX_GOAL_MINUTES
+    val totalScalarMinutes = parseDurationMinutes(scalarDurationText) ?: 0
+    val isScalarValid = totalScalarMinutes in DailyFocusGoalHelper.MIN_GOAL_MINUTES..DailyFocusGoalHelper.MAX_GOAL_MINUTES
 
     val hasTasks = draftTasks.isNotEmpty()
-    val parsedTaskMinutesList = draftTasks.map { it.minutesText.toIntOrNull() }
+    val parsedTaskMinutesList = draftTasks.map { parseDurationMinutes(it.minutesText) }
     val allTasksValid = parsedTaskMinutesList.all {
         it != null && it in 1..DailyFocusGoalHelper.MAX_GOAL_MINUTES
     }
@@ -491,7 +485,7 @@ fun DailyFocusGoalConfigDialog(
                     localKey = "${normalized}_${System.nanoTime()}",
                     normalizedTitle = normalized,
                     displayTitle = cleaned,
-                    minutesText = safeMin.toString(),
+                    minutesText = formatDurationHm(safeMin),
                     presetId = presetId,
                 )
             )
@@ -508,16 +502,16 @@ fun DailyFocusGoalConfigDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    text = stringResource(R.string.daily_goal_plan_hint),
+                    text = stringResource(R.string.daily_goal_start_empty_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                // 1. Active planned tasks list
+                // 1. Active planned tasks list (empty until user explicitly taps to add)
                 if (draftTasks.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         draftTasks.forEachIndexed { idx, draft ->
-                            val taskMinutes = draft.minutesText.toIntOrNull()
+                            val taskMinutes = parseDurationMinutes(draft.minutesText)
                             val taskMinInvalid = taskMinutes == null || taskMinutes !in 1..DailyFocusGoalHelper.MAX_GOAL_MINUTES
                             val dotColor = titleColorMap[draft.normalizedTitle]?.let { Color(it) } ?: WorkIndigo
 
@@ -532,77 +526,60 @@ fun DailyFocusGoalConfigDialog(
                                     .fillMaxWidth()
                                     .testTag("goal_plan_item_${draft.normalizedTitle}"),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(dotColor),
-                                    )
-                                    Text(
-                                        text = draft.displayTitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .longPressTextPreview(
-                                                title = draft.displayTitle,
-                                                body = "${draft.displayTitle} • ${draft.minutesText}m",
-                                                accentColor = dotColor,
-                                            ),
-                                    )
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val cur = draft.minutesText.toIntOrNull() ?: 5
-                                            val updated = (cur - 5).coerceAtLeast(1)
-                                            draftTasks[idx] = draft.copy(minutesText = updated.toString())
-                                        },
-                                        modifier = Modifier.size(32.dp),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    }
-                                    OutlinedTextField(
-                                        value = draft.minutesText,
-                                        onValueChange = { raw ->
-                                            val digits = raw.filter { it.isDigit() }.take(3)
-                                            draftTasks[idx] = draft.copy(minutesText = digits)
-                                        },
-                                        singleLine = true,
-                                        isError = taskMinInvalid,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .width(64.dp)
-                                            .testTag("goal_plan_min_input_${draft.normalizedTitle}"),
-                                    )
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val cur = draft.minutesText.toIntOrNull() ?: 0
-                                            val updated = (cur + 5).coerceAtMost(DailyFocusGoalHelper.MAX_GOAL_MINUTES)
-                                            draftTasks[idx] = draft.copy(minutesText = updated.toString())
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    }
-                                    IconButton(
-                                        onClick = { draftTasks.removeAt(idx) },
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("goal_plan_remove_${draft.normalizedTitle}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = stringResource(R.string.cd_remove_goal_task),
-                                            tint = AlertCoral,
-                                            modifier = Modifier.size(18.dp),
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor),
                                         )
+                                        Text(
+                                            text = draft.displayTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .longPressTextPreview(
+                                                    title = draft.displayTitle,
+                                                    body = "${draft.displayTitle} • ${draft.minutesText}",
+                                                    accentColor = dotColor,
+                                                ),
+                                        )
+                                        IconButton(
+                                            onClick = { draftTasks.removeAt(idx) },
+                                            modifier = Modifier.testTag("goal_plan_remove_${draft.normalizedTitle}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = stringResource(R.string.cd_remove_goal_task),
+                                                tint = AlertCoral,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
+                                    DurationHmField(
+                                        value = draft.minutesText,
+                                        onValueChange = { updated ->
+                                            draftTasks[idx] = draft.copy(minutesText = updated)
+                                        },
+                                        label = stringResource(R.string.daily_goal_task_min_label),
+                                        dialTitle = draft.displayTitle,
+                                        minMinutes = 1,
+                                        maxMinutes = DailyFocusGoalHelper.MAX_GOAL_MINUTES,
+                                        isError = taskMinInvalid,
+                                        fieldTestTag = "goal_plan_min_input_${draft.normalizedTitle}",
+                                        dialButtonTestTag = "goal_plan_dial_${draft.normalizedTitle}",
+                                    )
                                 }
                             }
                         }
@@ -640,13 +617,15 @@ fun DailyFocusGoalConfigDialog(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("daily_goal_empty_state"),
                     ) {
                         Text(
-                            text = stringResource(R.string.daily_goal_plan_empty),
+                            text = stringResource(R.string.daily_goal_clear_all_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
                 }
@@ -742,14 +721,13 @@ fun DailyFocusGoalConfigDialog(
                 }
 
                 // 3. Add a custom useful task manually
-                val customParsedMin = customMinutesText.toIntOrNull()
+                val customParsedMin = parseDurationMinutes(customDurationText)
                 val canAddCustom = TitleColorHelper.cleanDisplayTitle(customTitle).isNotEmpty() &&
                     customParsedMin != null &&
                     customParsedMin in 1..DailyFocusGoalHelper.MAX_GOAL_MINUTES
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     OutlinedTextField(
@@ -758,18 +736,21 @@ fun DailyFocusGoalConfigDialog(
                         label = { Text(stringResource(R.string.daily_goal_custom_task_label)) },
                         singleLine = true,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("goal_custom_task_title_input"),
                     )
-                    OutlinedTextField(
-                        value = customMinutesText,
-                        onValueChange = { raw -> customMinutesText = raw.filter { it.isDigit() }.take(3) },
-                        label = { Text(stringResource(R.string.daily_goal_task_min_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .width(72.dp)
-                            .testTag("goal_custom_task_minutes_input"),
+                    DurationHmField(
+                        value = customDurationText,
+                        onValueChange = { customDurationText = it },
+                        label = stringResource(R.string.daily_goal_task_min_label),
+                        dialTitle = stringResource(R.string.daily_goal_custom_task_label),
+                        minMinutes = 1,
+                        maxMinutes = DailyFocusGoalHelper.MAX_GOAL_MINUTES,
+                        isError = customDurationText.isNotBlank() &&
+                            (customParsedMin == null || customParsedMin !in 1..DailyFocusGoalHelper.MAX_GOAL_MINUTES),
+                        fieldTestTag = "goal_custom_task_minutes_input",
+                        dialButtonTestTag = "goal_custom_task_dial_button",
+                        clearTestTag = "goal_custom_task_minutes_clear",
                     )
                     FilledTonalButton(
                         enabled = canAddCustom,
@@ -778,16 +759,20 @@ fun DailyFocusGoalConfigDialog(
                             val key = TitleColorHelper.normalizeTitleKey(customTitle)
                             val existingIdx = draftTasks.indexOfFirst { it.normalizedTitle == key }
                             if (existingIdx >= 0) {
-                                draftTasks[existingIdx] = draftTasks[existingIdx].copy(minutesText = mins.toString())
+                                draftTasks[existingIdx] = draftTasks[existingIdx].copy(minutesText = formatDurationHm(mins))
                             } else {
                                 addOrSelectTask(displayTitle = customTitle, targetMin = mins)
                             }
                             customTitle = ""
                         },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                        modifier = Modifier.testTag("goal_add_custom_task_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("goal_add_custom_task_button"),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.session_tag_add))
                     }
                 }
 
@@ -808,8 +793,7 @@ fun DailyFocusGoalConfigDialog(
                             FilterChip(
                                 selected = isScalarValid && totalScalarMinutes == presetMin,
                                 onClick = {
-                                    hoursText = (presetMin / 60).toString()
-                                    minutesText = (presetMin % 60).toString()
+                                    scalarDurationText = formatDurationHm(presetMin)
                                 },
                                 label = {
                                     Text(formatGoalDuration(presetMin * 60, showSeconds = false))
@@ -819,50 +803,18 @@ fun DailyFocusGoalConfigDialog(
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        OutlinedTextField(
-                            value = hoursText,
-                            onValueChange = { raw ->
-                                hoursText = raw.filter { it.isDigit() }.take(2)
-                            },
-                            label = { Text(stringResource(R.string.daily_goal_custom_hours)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            trailingIcon = {
-                                ClearFieldTrailingIcon(
-                                    text = hoursText,
-                                    onClear = { hoursText = "" },
-                                    testTag = "clear_goal_hours_button",
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("goal_hours_input"),
-                        )
-
-                        OutlinedTextField(
-                            value = minutesText,
-                            onValueChange = { raw ->
-                                minutesText = raw.filter { it.isDigit() }.take(2)
-                            },
-                            label = { Text(stringResource(R.string.daily_goal_custom_minutes)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            trailingIcon = {
-                                ClearFieldTrailingIcon(
-                                    text = minutesText,
-                                    onClear = { minutesText = "" },
-                                    testTag = "clear_goal_minutes_button",
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("goal_minutes_input"),
-                        )
-                    }
+                    DurationHmField(
+                        value = scalarDurationText,
+                        onValueChange = { scalarDurationText = it },
+                        label = stringResource(R.string.daily_goal_title),
+                        dialTitle = stringResource(R.string.daily_goal_title),
+                        minMinutes = DailyFocusGoalHelper.MIN_GOAL_MINUTES,
+                        maxMinutes = DailyFocusGoalHelper.MAX_GOAL_MINUTES,
+                        isError = !isScalarValid,
+                        fieldTestTag = "goal_duration_hm_input",
+                        dialButtonTestTag = "goal_duration_dial_button",
+                        clearTestTag = "clear_goal_duration_button",
+                    )
 
                     if (!isScalarValid) {
                         Text(
@@ -903,7 +855,7 @@ fun DailyFocusGoalConfigDialog(
             Button(
                 onClick = {
                     val builtPlan = draftTasks.mapIndexedNotNull { index, draft ->
-                        val parsed = draft.minutesText.toIntOrNull()
+                        val parsed = parseDurationMinutes(draft.minutesText)
                             ?.coerceIn(1, DailyFocusGoalHelper.MAX_GOAL_MINUTES)
                             ?: return@mapIndexedNotNull null
                         DailyGoalItemEntity(

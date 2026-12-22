@@ -15,6 +15,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.ui.graphics.Color
 import androidx.core.app.NotificationCompat
@@ -49,6 +50,21 @@ class TimerForegroundService : Service() {
     private val hardwareButtonReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    ScreenActivityMonitor.setScreenInteractive(false)
+                    overlayManager.pauseInactivityCountdown()
+                    overlayManager.syncStandbySensor(enabled = false)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    ScreenActivityMonitor.setScreenInteractive(true)
+                    val current = timerEngine.state.value
+                    when {
+                        current.isOverlayVisible -> overlayManager.resetInactivityCountdown()
+                        current.isOverlayAutoHiddenStandby -> overlayManager.syncStandbySensor(enabled = true)
+                    }
+                }
+            }
             if (action == Intent.ACTION_SCREEN_OFF ||
                 action == Intent.ACTION_SCREEN_ON ||
                 action == ACTION_VOLUME_CHANGED
@@ -65,11 +81,24 @@ class TimerForegroundService : Service() {
         super.onCreate()
         val app = application as FocusFloatApplication
         timerEngine = app.container.timerEngine
+        val powerManager = getSystemService(PowerManager::class.java)
+        ScreenActivityMonitor.setScreenInteractive(powerManager?.isInteractive != false)
+        ScreenActivityMonitor.registerCallbacks(
+            onActivityWhileVisible = {
+                if (timerEngine.state.value.isOverlayVisible) {
+                    overlayManager.resetInactivityCountdown()
+                }
+            },
+            onWakeFromAutoHide = {
+                wakeOverlayFromAutoHideIfEligible()
+            },
+        )
         overlayManager = OverlayManager(
             context = this,
             timerEngine = timerEngine,
             settingsRepository = app.container.settingsRepository,
-            onDismissRequested = { hideOverlay() },
+            onDismissRequested = { hideOverlayManual() },
+            onAutoHideRequested = { handleOverlayAutoHide() },
             onOpenAppRequested = { openMainApp() },
         )
         notificationManager = getSystemService(NotificationManager::class.java)
@@ -87,7 +116,7 @@ class TimerForegroundService : Service() {
                 val current = timerEngine.state.value
                 val autoOverlay = intent.getBooleanExtra(EXTRA_SHOW_OVERLAY, false)
                 if (current.phase == TimerPhase.BREAK) {
-                    hideOverlay()
+                    hideOverlayManual()
                 } else if (autoOverlay && current.phase == TimerPhase.WORK && current.status == TimerRunStatus.RUNNING) {
                     showOverlayIfPermitted()
                 }
@@ -102,7 +131,7 @@ class TimerForegroundService : Service() {
             }
             ACTION_STOP_TIMER -> {
                 timerEngine.stopAndReset()
-                hideOverlay()
+                hideOverlayManual()
                 maybeStopServiceIfIdle()
             }
             ACTION_STOP_SOUND -> {
@@ -111,12 +140,13 @@ class TimerForegroundService : Service() {
             }
             ACTION_SHOW_OVERLAY -> showOverlayIfPermitted()
             ACTION_HIDE_OVERLAY -> {
-                hideOverlay()
+                hideOverlayManual()
                 maybeStopServiceIfIdle()
             }
             ACTION_TOGGLE_OVERLAY -> {
-                if (timerEngine.state.value.phase == TimerPhase.BREAK || timerEngine.state.value.isOverlayVisible) {
-                    hideOverlay()
+                val current = timerEngine.state.value
+                if ((!current.isStopwatch && current.phase == TimerPhase.BREAK) || current.isOverlayVisible) {
+                    hideOverlayManual()
                     maybeStopServiceIfIdle()
                 } else {
                     showOverlayIfPermitted()
@@ -143,6 +173,8 @@ class TimerForegroundService : Service() {
             mediaSession?.release()
         }
         mediaSession = null
+        ScreenActivityMonitor.clearCallbacks()
+        ScreenActivityMonitor.markOverlayManuallyHidden()
         overlayManager.hide()
         serviceScope.cancel()
         super.onDestroy()
@@ -238,6 +270,8 @@ class TimerForegroundService : Service() {
             var lastNotifiedState: TimerState? = null
             var lastSoundPlaying = false
             var lastStopwatchAlertFired = false
+            var lastStatus: TimerRunStatus = timerEngine.state.value.status
+            var lastAutoHide5Sec: Boolean? = null
             combine(
                 timerEngine.state,
                 app.container.settingsRepository.settings,
@@ -258,16 +292,34 @@ class TimerForegroundService : Service() {
                 val resolvedColorArgb = titleColors.firstOrNull { it.normalizedTitle == workKey }?.colorArgb
                 val sessionColor = resolvedColorArgb?.let { Color(it) }
                 currentSessionAccentColor = sessionColor
-                if (!timerState.isStopwatch && timerState.phase == TimerPhase.BREAK && timerState.isOverlayVisible) {
-                    hideOverlay()
+                val isWorkOrStopwatch = timerState.isStopwatch || timerState.phase == TimerPhase.WORK
+                if (!isWorkOrStopwatch && (timerState.isOverlayVisible || timerState.isOverlayAutoHiddenStandby)) {
+                    hideOverlayManual()
                 }
+                if (lastStatus != TimerRunStatus.IDLE &&
+                    timerState.status == TimerRunStatus.IDLE &&
+                    (timerState.isOverlayVisible || timerState.isOverlayAutoHiddenStandby)
+                ) {
+                    hideOverlayManual()
+                }
+                lastStatus = timerState.status
+
+                if (lastAutoHide5Sec == true &&
+                    !settings.overlayAutoHide5Sec &&
+                    timerState.isOverlayAutoHiddenStandby &&
+                    isWorkOrStopwatch
+                ) {
+                    showOverlayIfPermitted()
+                }
+                lastAutoHide5Sec = settings.overlayAutoHide5Sec
+
                 overlayManager.updateAppearance(
                     alpha = settings.overlayAlpha,
                     scale = settings.overlayScale,
                     autoHide5Sec = settings.overlayAutoHide5Sec,
                 )
                 overlayManager.updateAccentColor(sessionColor)
-                if (timerState.isOverlayVisible && (timerState.isStopwatch || timerState.phase == TimerPhase.WORK)) {
+                if (timerState.isOverlayVisible && isWorkOrStopwatch) {
                     overlayManager.updateState(timerState)
                 }
                 if (timerState != lastNotifiedState) {
@@ -280,34 +332,71 @@ class TimerForegroundService : Service() {
 
     private fun syncOverlayAfterStateTransition() {
         val current = timerEngine.state.value
-        if (current.phase == TimerPhase.BREAK) {
-            hideOverlay()
-        } else if (autoShowOverlayEnabled && current.phase == TimerPhase.WORK && current.status == TimerRunStatus.RUNNING) {
+        if (!current.isStopwatch && current.phase == TimerPhase.BREAK) {
+            hideOverlayManual()
+        } else if (autoShowOverlayEnabled &&
+            (current.isStopwatch || current.phase == TimerPhase.WORK) &&
+            current.status == TimerRunStatus.RUNNING
+        ) {
             showOverlayIfPermitted()
         }
     }
 
     private fun showOverlayIfPermitted() {
-        if (timerEngine.state.value.phase == TimerPhase.BREAK) {
-            hideOverlay()
+        val current = timerEngine.state.value
+        if (!current.isStopwatch && current.phase == TimerPhase.BREAK) {
+            hideOverlayManual()
             return
         }
         if (Settings.canDrawOverlays(this)) {
-            overlayManager.show(timerEngine.state.value, currentSessionAccentColor)
-            timerEngine.setOverlayVisible(true)
+            ScreenActivityMonitor.markOverlayShown()
+            overlayManager.show(current, currentSessionAccentColor)
+            timerEngine.setOverlayVisible(visible = true, autoHiddenStandby = false)
         } else {
-            timerEngine.setOverlayVisible(false)
+            ScreenActivityMonitor.markOverlayManuallyHidden()
+            timerEngine.setOverlayVisible(visible = false, autoHiddenStandby = false)
         }
     }
 
-    private fun hideOverlay() {
+    private fun handleOverlayAutoHide() {
+        val current = timerEngine.state.value
+        val isWorkOrStopwatch = current.isStopwatch || current.phase == TimerPhase.WORK
+        if (!current.isOverlayVisible || !isWorkOrStopwatch) {
+            hideOverlayManual()
+            return
+        }
+        ScreenActivityMonitor.markOverlayAutoHidden()
+        val powerManager = getSystemService(PowerManager::class.java)
+        val screenInteractive = powerManager?.isInteractive != false
+        ScreenActivityMonitor.setScreenInteractive(screenInteractive)
+        overlayManager.enterAutoHiddenStandby(attachSensor = screenInteractive)
+        timerEngine.setOverlayVisible(visible = false, autoHiddenStandby = true)
+    }
+
+    private fun wakeOverlayFromAutoHideIfEligible() {
+        val current = timerEngine.state.value
+        val isWorkOrStopwatch = current.isStopwatch || current.phase == TimerPhase.WORK
+        if (current.isOverlayAutoHiddenStandby &&
+            isWorkOrStopwatch &&
+            Settings.canDrawOverlays(this)
+        ) {
+            showOverlayIfPermitted()
+        }
+    }
+
+    private fun hideOverlayManual() {
+        ScreenActivityMonitor.markOverlayManuallyHidden()
         overlayManager.hide()
-        timerEngine.setOverlayVisible(false)
+        timerEngine.setOverlayVisible(visible = false, autoHiddenStandby = false)
     }
 
     private fun maybeStopServiceIfIdle() {
         val state = timerEngine.state.value
-        if (state.status == TimerRunStatus.IDLE && !state.isOverlayVisible && !state.isSoundPlaying) {
+        if (state.status == TimerRunStatus.IDLE &&
+            !state.isOverlayVisible &&
+            !state.isOverlayAutoHiddenStandby &&
+            !state.isSoundPlaying
+        ) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

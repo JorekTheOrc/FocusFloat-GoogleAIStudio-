@@ -385,12 +385,22 @@
 
     <!-- Overlay 5s Auto-Hide & Settings -->
     <string name="settings_overlay_auto_hide_5sec">Auto-hide overlay after 5s</string>
-    <string name="settings_overlay_auto_hide_5sec_desc">Hide the floating window after 5 seconds without touching it; timer continues in notification</string>
+    <string name="settings_overlay_auto_hide_5sec_desc">Hide the overlay after 5s without screen activity and wake it again on taps or swipes</string>
     <string name="overlay_auto_hide_5s_short">Auto-hide 5s</string>
     <string name="overlay_auto_hide_on">5s Hide: ON</string>
     <string name="overlay_auto_hide_off">5s Hide: OFF</string>
     <string name="perm_exact_alarm_title">Exact Scheduled Alarms</string>
     <string name="perm_exact_alarm_desc">Ensures Calendar sessions launch on time when the screen is off</string>
+    <string name="accessibility_service_label">FocusFloat Screen Activity</string>
+    <string name="accessibility_service_description">Detects screen taps and scrolling across apps only to auto-wake your hidden timer overlay and reset the 5-second hide countdown. Reads zero screen text, inputs, or passwords.</string>
+    <string name="perm_accessibility_title">Screen Touch &amp; Swipe Wake</string>
+    <string name="perm_accessibility_desc">Wakes the 5s auto-hidden overlay on any screen tap or swipe across all apps</string>
+    <string name="settings_accessibility_disclosure_title">Enable Screen Activity Service?</string>
+    <string name="settings_accessibility_disclosure_body">FocusFloat uses Android Accessibility strictly to notice taps, clicks, and scrolls across apps so the floating timer wakes after 5s auto-hide and stays visible while you touch the screen.\n\nContent reading is disabled: FocusFloat cannot read text, passwords, or notifications.</string>
+    <string name="settings_accessibility_disclosure_confirm">Open Settings</string>
+    <string name="settings_overlay_wake_active">Full-screen wake active (taps &amp; swipes in all apps)</string>
+    <string name="settings_overlay_wake_fallback">Basic wake mode (taps only). Enable Screen Activity Service for swipes &amp; full app support.</string>
+    <string name="settings_overlay_wake_setup_cta">Enable full wake</string>
 
     <!-- Calendar & Scheduled Windows -->
     <string name="calendar_title">Schedule Calendar</string>
@@ -419,4 +429,24 @@
     <string name="calendar_date_format_error">Enter date as YYYY-MM-DD</string>
     <string name="calendar_weekdays_error">Select at least one day of week</string>
     <string name="calendar_events_count">%d scheduled</string>
+
+    <!-- Duration 00h 00m & Clock Dial Picker -->
+    <string name="ok_action">OK</string>
+    <string name="duration_hm_hint">00h 00m</string>
+    <string name="duration_hm_supporting_hint">Format: 00h 00m (e.g. 1h 30m, 45m, 01:30)</string>
+    <string name="duration_dial_preview">Duration: %s</string>
+    <string name="duration_range_error">Allowed range: %1$s – %2$s</string>
+    <string name="cd_open_duration_dial">Pick duration on clock dial</string>
+    <string name="cd_open_time_dial">Pick time on clock dial</string>
+    <string name="dial_pick_duration_title">Pick Duration</string>
+    <string name="dial_pick_start_time_title">Pick Start Time</string>
+    <string name="dial_pick_end_time_title">Pick End Time</string>
+
+    <!-- Header Action Icon Long-Press Descriptions -->
+    <string name="header_action_trash_desc">Open the Trash to review, restore, or permanently delete removed items.</string>
+    <string name="header_action_clear_history_desc">Move all sessions from History into the Trash (confirmation required).</string>
+    <string name="header_action_export_json_desc">Export presets, history, tags, goals, and schedule to a JSON backup file.</string>
+    <string name="header_action_import_json_desc">Import a previously saved JSON backup file (merge with or replace current data).</string>
+    <string name="daily_goal_start_empty_hint">Tap items below to add today\'s goals anytime. Unselected items stay available for later.</string>
+    <string name="daily_goal_clear_all_hint">No goals selected yet</string>
 </resources>

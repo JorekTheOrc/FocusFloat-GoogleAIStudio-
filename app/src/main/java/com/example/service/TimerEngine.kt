@@ -57,6 +57,7 @@ data class TimerState(
     val sessionStartMillis: Long = 0L,
     val isSoundPlaying: Boolean = false,
     val isOverlayVisible: Boolean = false,
+    val isOverlayAutoHiddenStandby: Boolean = false,
     val completedWorkCount: Int = 0,
     val nonWorkSinceMillis: Long = 0L,
 ) {
@@ -773,8 +774,13 @@ class TimerEngine(
         soundAlertManager.stop()
     }
 
-    fun setOverlayVisible(visible: Boolean) {
-        _state.update { it.copy(isOverlayVisible = visible) }
+    fun setOverlayVisible(visible: Boolean, autoHiddenStandby: Boolean = false) {
+        _state.update {
+            it.copy(
+                isOverlayVisible = visible,
+                isOverlayAutoHiddenStandby = autoHiddenStandby,
+            )
+        }
     }
 
     private fun startNewPhaseRun(phase: TimerPhase, totalSec: Int) {

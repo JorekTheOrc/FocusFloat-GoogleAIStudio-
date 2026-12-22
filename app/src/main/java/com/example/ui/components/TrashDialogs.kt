@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -44,13 +49,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
@@ -65,6 +76,73 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HeaderIconActionButton(
+    icon: ImageVector,
+    descriptionTitle: String,
+    descriptionBody: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.40f),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    val triggerPreview = rememberFullTextPreviewTrigger()
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = {
+                    triggerPreview(descriptionTitle, descriptionBody, tint)
+                },
+            )
+            .semantics { contentDescription = descriptionTitle }
+            .testTag(testTag),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        if (badgeCount > 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            ) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun TrashHeaderButton(
     count: Int,
@@ -72,38 +150,28 @@ fun TrashHeaderButton(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (count > 0) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-            },
-        ),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .testTag(testTag),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.DeleteOutline,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = if (count > 0) {
-                stringResource(R.string.trash_button_count, count)
-            } else {
-                stringResource(R.string.trash_button_label)
-            },
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
+    val title = if (count > 0) {
+        stringResource(R.string.trash_button_count, count)
+    } else {
+        stringResource(R.string.trash_button_label)
     }
+    val desc = stringResource(R.string.header_action_trash_desc)
+    val active = count > 0
+    HeaderIconActionButton(
+        icon = Icons.Rounded.DeleteOutline,
+        descriptionTitle = title,
+        descriptionBody = desc,
+        onClick = onClick,
+        testTag = testTag,
+        badgeCount = count,
+        tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        borderColor = if (active) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.40f)
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable

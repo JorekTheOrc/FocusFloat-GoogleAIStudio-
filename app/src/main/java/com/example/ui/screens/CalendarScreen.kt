@@ -92,12 +92,16 @@ import com.example.service.CalendarScheduleHelper
 import com.example.ui.PresetCatalogItem
 import com.example.ui.components.ClearFieldTrailingIcon
 import com.example.ui.components.DeleteConfirmDialog
+import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
 import com.example.ui.components.SessionPurposeBadge
 import com.example.ui.components.SessionPurposeSelector
+import com.example.ui.components.TimeOfDayField
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.formatDurationHm
 import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.parseDurationMinutes
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.MonoFontFamily
 import java.text.SimpleDateFormat
@@ -944,33 +948,35 @@ fun CalendarEventEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OutlinedTextField(
+                    TimeOfDayField(
                         value = startTimeText,
                         onValueChange = {
                             startTimeText = it
                             validationError = null
                         },
-                        label = { Text(stringResource(R.string.calendar_start_time_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        trailingIcon = { ClearFieldTrailingIcon(text = startTimeText, onClear = { startTimeText = "" }) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("calendar_start_time_input"),
+                        label = stringResource(R.string.calendar_start_time_label),
+                        dialTitle = stringResource(R.string.dial_pick_start_time_title),
+                        fieldTestTag = "calendar_start_time_input",
+                        dialButtonTestTag = "calendar_start_time_dial_button",
+                        clearTestTag = "calendar_start_time_clear",
+                        defaultHour = 9,
+                        defaultMinute = 0,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    TimeOfDayField(
                         value = endTimeText,
                         onValueChange = {
                             endTimeText = it
                             validationError = null
                         },
-                        label = { Text(stringResource(R.string.calendar_end_time_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        trailingIcon = { ClearFieldTrailingIcon(text = endTimeText, onClear = { endTimeText = "" }) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("calendar_end_time_input"),
+                        label = stringResource(R.string.calendar_end_time_label),
+                        dialTitle = stringResource(R.string.dial_pick_end_time_title),
+                        fieldTestTag = "calendar_end_time_input",
+                        dialButtonTestTag = "calendar_end_time_dial_button",
+                        clearTestTag = "calendar_end_time_clear",
+                        defaultHour = 10,
+                        defaultMinute = 0,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
@@ -1190,8 +1196,10 @@ fun StopwatchTargetAlertDialog(
     onSave: (Int) -> Unit,
 ) {
     var noTarget by remember { mutableStateOf(currentMinutes == 0) }
-    var hoursText by remember { mutableStateOf((currentMinutes / 60).toString()) }
-    var minutesText by remember { mutableStateOf((currentMinutes % 60).toString()) }
+    var durationText by remember {
+        mutableStateOf(if (currentMinutes > 0) formatDurationHm(currentMinutes) else formatDurationHm(30))
+    }
+    val parsedMinutes = parseDurationMinutes(durationText)?.takeIf { it in 1..720 }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1219,14 +1227,12 @@ fun StopwatchTargetAlertDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(15, 30, 45, 60, 90, 120).forEach { presetMin ->
-                        val active = !noTarget &&
-                            (hoursText.toIntOrNull() ?: 0) * 60 + (minutesText.toIntOrNull() ?: 0) == presetMin
+                        val active = !noTarget && parsedMinutes == presetMin
                         FilterChip(
                             selected = active,
                             onClick = {
                                 noTarget = false
-                                hoursText = (presetMin / 60).toString()
-                                minutesText = (presetMin % 60).toString()
+                                durationText = formatDurationHm(presetMin)
                             },
                             label = { Text(formatMinutesShort(presetMin)) },
                             modifier = Modifier.testTag("stopwatch_preset_$presetMin"),
@@ -1234,54 +1240,32 @@ fun StopwatchTargetAlertDialog(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OutlinedTextField(
-                        value = hoursText,
-                        onValueChange = {
-                            if (it.length <= 2 && it.all(Char::isDigit)) {
-                                noTarget = false
-                                hoursText = it
-                            }
-                        },
-                        enabled = !noTarget,
-                        label = { Text(stringResource(R.string.daily_goal_custom_hours)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("stopwatch_hours_input"),
-                    )
-                    OutlinedTextField(
-                        value = minutesText,
-                        onValueChange = {
-                            if (it.length <= 2 && it.all(Char::isDigit)) {
-                                noTarget = false
-                                minutesText = it
-                            }
-                        },
-                        enabled = !noTarget,
-                        label = { Text(stringResource(R.string.daily_goal_custom_minutes)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("stopwatch_minutes_input"),
-                    )
-                }
+                DurationHmField(
+                    value = durationText,
+                    onValueChange = {
+                        noTarget = false
+                        durationText = it
+                    },
+                    label = stringResource(R.string.stopwatch_target_dialog_title),
+                    dialTitle = stringResource(R.string.dial_pick_duration_title),
+                    minMinutes = 1,
+                    maxMinutes = 720,
+                    enabled = !noTarget,
+                    isError = !noTarget && parsedMinutes == null,
+                    fieldTestTag = "stopwatch_duration_hm_input",
+                    dialButtonTestTag = "stopwatch_duration_dial_button",
+                    clearTestTag = "stopwatch_duration_clear",
+                )
             }
         },
         confirmButton = {
             Button(
+                enabled = noTarget || parsedMinutes != null,
                 onClick = {
                     val result = if (noTarget) {
                         0
                     } else {
-                        val h = (hoursText.toIntOrNull() ?: 0).coerceIn(0, 12)
-                        val m = (minutesText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                        (h * 60 + m).coerceIn(0, 720)
+                        (parsedMinutes ?: 0).coerceIn(0, 720)
                     }
                     onSave(result)
                 },

@@ -385,12 +385,22 @@
 
     <!-- Overlay 5s Auto-Hide & Settings -->
     <string name="settings_overlay_auto_hide_5sec">Скрывать оверлей через 5 сек</string>
-    <string name="settings_overlay_auto_hide_5sec_desc">Полностью скрывать окно без касаний оверлея 5 секунд; таймер продолжит работу в уведомлении</string>
+    <string name="settings_overlay_auto_hide_5sec_desc">Скрывать оверлей через 5 сек без касаний экрана и возвращать при нажатиях или движениях</string>
     <string name="overlay_auto_hide_5s_short">Скрытие 5с</string>
     <string name="overlay_auto_hide_on">Скрытие 5с: ВКЛ</string>
     <string name="overlay_auto_hide_off">Скрытие 5с: ВЫКЛ</string>
     <string name="perm_exact_alarm_title">Точные будильники расписания</string>
     <string name="perm_exact_alarm_desc">Позволяет вовремя запускать запланированные сессии из Календаря</string>
+    <string name="accessibility_service_label">FocusFloat — активность экрана</string>
+    <string name="accessibility_service_description">Фиксирует только факт касаний и прокрутки экрана поверх приложений, чтобы возвращать автоскрытый оверлей таймера и продлевать 5-секундный показ. Не читает текст, ввод и пароли.</string>
+    <string name="perm_accessibility_title">Отслеживание касаний экрана</string>
+    <string name="perm_accessibility_desc">Возвращает автоскрытый оверлей при любых нажатиях и свайпах в любых приложениях</string>
+    <string name="settings_accessibility_disclosure_title">Включить службу активности экрана?</string>
+    <string name="settings_accessibility_disclosure_body">FocusFloat использует службу доступности только для фиксации факта касаний, нажатий и свайпов на экране — это нужно, чтобы автоскрытый оверлей сразу появлялся обратно и не исчезал во время активности.\n\nЧтение содержимого экрана полностью отключено: приложение не видит текст, пароли и уведомления.</string>
+    <string name="settings_accessibility_disclosure_confirm">Открыть настройки</string>
+    <string name="settings_overlay_wake_active">Полное отслеживание активно (касания и свайпы во всех приложениях)</string>
+    <string name="settings_overlay_wake_fallback">Базовый режим (только нажатия). Включите службу активности для свайпов и всех приложений.</string>
+    <string name="settings_overlay_wake_setup_cta">Включить полное отслеживание</string>
 
     <!-- Calendar & Scheduled Windows -->
     <string name="calendar_title">Календарь запусков</string>
@@ -419,4 +429,24 @@
     <string name="calendar_date_format_error">Укажите дату в формате ГГГГ-ММ-ДД</string>
     <string name="calendar_weekdays_error">Выберите хотя бы один день недели</string>
     <string name="calendar_events_count">Событий: %d</string>
+
+    <!-- Duration 00h 00m & Clock Dial Picker -->
+    <string name="ok_action">Готово</string>
+    <string name="duration_hm_hint">00h 00m</string>
+    <string name="duration_hm_supporting_hint">Формат: 00h 00m (напр. 1h 30m, 1ч 30м, 45m)</string>
+    <string name="duration_dial_preview">Длительность: %s</string>
+    <string name="duration_range_error">Допустимый диапазон: %1$s – %2$s</string>
+    <string name="cd_open_duration_dial">Выбрать длительность по циферблату</string>
+    <string name="cd_open_time_dial">Выбрать время по циферблату</string>
+    <string name="dial_pick_duration_title">Выбор длительности</string>
+    <string name="dial_pick_start_time_title">Время начала</string>
+    <string name="dial_pick_end_time_title">Время окончания</string>
+
+    <!-- Header Action Icon Long-Press Descriptions -->
+    <string name="header_action_trash_desc">Открыть Корзину, чтобы восстановить или навсегда удалить элементы.</string>
+    <string name="header_action_clear_history_desc">Переместить все сессии из Истории в Корзину (с подтверждением).</string>
+    <string name="header_action_export_json_desc">Экспортировать пресеты, историю, теги, цели и расписание в файл JSON.</string>
+    <string name="header_action_import_json_desc">Импортировать резервную копию из файла JSON (объединить или заменить данные).</string>
+    <string name="daily_goal_start_empty_hint">Нажимайте на варианты ниже, чтобы добавить цели на сейчас. Остальные всегда можно добавить позже.</string>
+    <string name="daily_goal_clear_all_hint">Цели на сегодня пока не выбраны</string>
 </resources>

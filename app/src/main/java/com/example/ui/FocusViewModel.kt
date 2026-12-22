@@ -306,7 +306,11 @@ class FocusViewModel(
 
     fun refreshNotificationIfActive(context: Context) {
         val current = timerEngine.state.value
-        if (current.status != TimerRunStatus.IDLE || current.isOverlayVisible || current.isSoundPlaying) {
+        if (current.status != TimerRunStatus.IDLE ||
+            current.isOverlayVisible ||
+            current.isOverlayAutoHiddenStandby ||
+            current.isSoundPlaying
+        ) {
             TimerForegroundService.sendAction(
                 context = context,
                 action = TimerForegroundService.ACTION_REFRESH_NOTIFICATION,
@@ -323,7 +327,11 @@ class FocusViewModel(
 
     fun stopAndReset(context: Context) {
         val current = timerEngine.state.value
-        if (current.status == TimerRunStatus.IDLE && !current.isOverlayVisible && !current.isSoundPlaying) {
+        if (current.status == TimerRunStatus.IDLE &&
+            !current.isOverlayVisible &&
+            !current.isOverlayAutoHiddenStandby &&
+            !current.isSoundPlaying
+        ) {
             timerEngine.stopAndReset()
         } else {
             TimerForegroundService.sendAction(context, TimerForegroundService.ACTION_STOP_TIMER)

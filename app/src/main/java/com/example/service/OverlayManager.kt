@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -131,12 +132,17 @@ class OverlayManager(
     private val timerEngine: TimerEngine,
     private val settingsRepository: SettingsRepository,
     private val onDismissRequested: () -> Unit,
+    private val onAutoHideRequested: () -> Unit = onDismissRequested,
     private val onOpenAppRequested: () -> Unit,
+    private val onScreenActivityDetected: (ScreenActivitySource) -> Unit = { source ->
+        ScreenActivityMonitor.notifyScreenActivity(source)
+    },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
     private var containerView: FrameLayout? = null
+    private var standbySensorView: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private val overlayState = MutableStateFlow(timerEngine.state.value)
@@ -153,6 +159,7 @@ class OverlayManager(
 
     @SuppressLint("ClickableViewAccessibility")
     fun show(initialState: TimerState, accentColor: Color? = overlayAccentColor.value) {
+        removeStandbySensor()
         overlayState.value = initialState
         overlayAccentColor.value = accentColor
         if (containerView != null) {
@@ -176,7 +183,10 @@ class OverlayManager(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -312,6 +322,14 @@ class OverlayManager(
         )
 
         val wrapper = object : FrameLayout(context) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    onScreenActivityDetected(ScreenActivitySource.OUTSIDE_TOUCH)
+                    return false
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -454,7 +472,37 @@ class OverlayManager(
         }
     }
 
+    fun resetInactivityCountdown() {
+        resetInactivityTimer()
+    }
+
+    fun pauseInactivityCountdown() {
+        cancelInactivityTimer()
+    }
+
+    fun enterAutoHiddenStandby(attachSensor: Boolean = true) {
+        detachMainOverlayCard()
+        if (attachSensor) {
+            attachStandbySensor()
+        } else {
+            removeStandbySensor()
+        }
+    }
+
+    fun syncStandbySensor(enabled: Boolean) {
+        if (enabled && containerView == null) {
+            attachStandbySensor()
+        } else {
+            removeStandbySensor()
+        }
+    }
+
     fun hide() {
+        removeStandbySensor()
+        detachMainOverlayCard()
+    }
+
+    private fun detachMainOverlayCard() {
         cancelInactivityTimer()
         isUserInteracting = false
         overlayExpanded.value = false
@@ -465,6 +513,58 @@ class OverlayManager(
         lifecycleOwner = null
         containerView = null
         layoutParams = null
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachStandbySensor() {
+        if (standbySensorView != null) return
+        if (!android.provider.Settings.canDrawOverlays(context)) return
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val sensorParams = WindowManager.LayoutParams(
+            1,
+            1,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        val sensor = object : View(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    onScreenActivityDetected(ScreenActivitySource.OUTSIDE_TOUCH)
+                }
+                return false
+            }
+        }
+        sensor.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                onScreenActivityDetected(ScreenActivitySource.OUTSIDE_TOUCH)
+            }
+            false
+        }
+        standbySensorView = sensor
+        runCatching {
+            windowManager.addView(sensor, sensorParams)
+        }.onFailure {
+            standbySensorView = null
+        }
+    }
+
+    private fun removeStandbySensor() {
+        val sensor = standbySensorView ?: return
+        runCatching { windowManager.removeViewImmediate(sensor) }
+        standbySensorView = null
     }
 
     private fun applyWindowAppearanceForCurrentState() {
@@ -492,7 +592,7 @@ class OverlayManager(
         inactivityJob = scope.launch {
             delay(AUTO_HIDE_TIMEOUT_MS)
             if (containerView != null && autoHide5SecEnabled.value && !isUserInteracting) {
-                onDismissRequested()
+                onAutoHideRequested()
             }
         }
     }

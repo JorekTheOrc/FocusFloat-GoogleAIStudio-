@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -40,10 +42,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
@@ -75,12 +81,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -97,6 +105,9 @@ import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
+import com.example.data.backup.BackupCodec
+import com.example.data.backup.BackupPayload
+import com.example.data.backup.ImportMode
 import com.example.data.model.IntervalType
 import com.example.data.model.PastWorkTemplate
 import com.example.data.model.SessionPurpose
@@ -106,15 +117,20 @@ import com.example.data.model.TypicalActivityHelper
 import com.example.service.TimerEngine
 import com.example.ui.components.ClearFieldTrailingIcon
 import com.example.ui.components.DeleteConfirmDialog
+import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
+import com.example.ui.components.HeaderIconActionButton
 import com.example.ui.components.HistoryTrashModalDialog
 import com.example.ui.components.SelectionActionBar
 import com.example.ui.components.SessionPurposeBadge
 import com.example.ui.components.SessionPurposeSelector
+import com.example.ui.components.TimeOfDayField
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
 import com.example.ui.components.TrashHeaderButton
+import com.example.ui.components.formatDurationHm
 import com.example.ui.components.longPressTextPreview
+import com.example.ui.components.parseDurationMinutes
 import com.example.ui.components.rememberFullTextPreviewTrigger
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.AlertCoral
@@ -122,7 +138,10 @@ import com.example.ui.theme.BreakEmerald
 import com.example.ui.theme.IdleAmber
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.WorkIndigo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -459,8 +478,12 @@ fun HistoryScreen(
     onPermanentlyDeleteSession: (Long) -> Unit = {},
     onEmptyHistoryTrash: () -> Unit = {},
     onRenameTagEverywhere: (String, String) -> Unit,
+    onExportBackup: suspend () -> String = { "{}" },
+    onImportBackup: suspend (BackupPayload, ImportMode) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var timeFilter by remember { mutableStateOf(TimeFilter.TODAY) }
     var typeFilter by remember { mutableStateOf(TypeFilter.ALL) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
@@ -476,6 +499,54 @@ fun HistoryScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedSessionIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var pendingImportPayload by remember { mutableStateOf<BackupPayload?>(null) }
+    var backupStatusMessage by remember { mutableStateOf<String?>(null) }
+    var backupStatusError by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val json = onExportBackup()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { stream ->
+                            stream.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }.onSuccess {
+                    backupStatusError = false
+                    backupStatusMessage = context.getString(R.string.backup_export_success)
+                }.onFailure { err ->
+                    backupStatusError = true
+                    backupStatusMessage = context.getString(R.string.backup_error_generic, err.message ?: "IO")
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val json = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            it.readText()
+                        } ?: error("Cannot read file")
+                    }
+                    BackupCodec.decode(json)
+                }.onSuccess { payload ->
+                    pendingImportPayload = payload
+                }.onFailure { err ->
+                    backupStatusError = true
+                    backupStatusMessage = context.getString(R.string.backup_error_generic, err.message ?: "Invalid JSON")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(nonWorkSinceMillis) {
         nowMillis = System.currentTimeMillis()
@@ -559,7 +630,7 @@ fun HistoryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp)
+                .widthIn(max = 920.dp)
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 20.dp),
         ) {
@@ -602,27 +673,79 @@ fun HistoryScreen(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        HeaderIconActionButton(
+                            icon = Icons.Rounded.FileDownload,
+                            descriptionTitle = stringResource(R.string.backup_import_btn),
+                            descriptionBody = stringResource(R.string.header_action_import_json_desc),
+                            onClick = {
+                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            testTag = "history_import_json_button",
+                        )
+                        HeaderIconActionButton(
+                            icon = Icons.Rounded.FileUpload,
+                            descriptionTitle = stringResource(R.string.backup_export_btn),
+                            descriptionBody = stringResource(R.string.header_action_export_json_desc),
+                            onClick = {
+                                val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                exportBackupLauncher.launch("focusfloat-backup-$dateStamp.json")
+                            },
+                            testTag = "history_export_json_button",
+                        )
+                        if (sessions.isNotEmpty()) {
+                            HeaderIconActionButton(
+                                icon = Icons.Rounded.DeleteSweep,
+                                descriptionTitle = stringResource(R.string.history_clear),
+                                descriptionBody = stringResource(R.string.header_action_clear_history_desc),
+                                onClick = { showClearDialog = true },
+                                tint = MaterialTheme.colorScheme.error,
+                                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                testTag = "clear_history_button",
+                            )
+                        }
                         TrashHeaderButton(
                             count = trashedSessions.size,
                             onClick = { showTrashDialog = true },
                             testTag = "history_trash_button",
                         )
-                        if (sessions.isNotEmpty()) {
-                            TextButton(
-                                onClick = { showClearDialog = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.testTag("clear_history_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.history_clear))
-                            }
+                    }
+                }
+            }
+
+            backupStatusMessage?.let { status ->
+                Spacer(modifier = Modifier.height(6.dp))
+                val accent = if (backupStatusError) AlertCoral else BreakEmerald
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("history_backup_status_banner"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { backupStatusMessage = null },
+                            modifier = Modifier.testTag("history_backup_status_dismiss"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.close),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -1025,6 +1148,83 @@ fun HistoryScreen(
                 isAddingManualSession = false
                 editingSession = null
             },
+        )
+    }
+
+    pendingImportPayload?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { pendingImportPayload = null },
+            title = { Text(stringResource(R.string.backup_import_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.backup_import_summary,
+                            payload.presets.size,
+                            payload.history.size,
+                            payload.tagHistory.size,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.backup_import_choice_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val selected = payload
+                            pendingImportPayload = null
+                            scope.launch {
+                                runCatching {
+                                    onImportBackup(selected, ImportMode.REPLACE)
+                                }.onSuccess {
+                                    backupStatusError = false
+                                    backupStatusMessage = context.getString(R.string.backup_import_success)
+                                }.onFailure { err ->
+                                    backupStatusError = true
+                                    backupStatusMessage = context.getString(R.string.backup_error_generic, err.message ?: "Import")
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertCoral),
+                        modifier = Modifier.testTag("history_import_replace_button"),
+                    ) {
+                        Text(stringResource(R.string.backup_import_replace))
+                    }
+                    Button(
+                        onClick = {
+                            val selected = payload
+                            pendingImportPayload = null
+                            scope.launch {
+                                runCatching {
+                                    onImportBackup(selected, ImportMode.MERGE)
+                                }.onSuccess {
+                                    backupStatusError = false
+                                    backupStatusMessage = context.getString(R.string.backup_import_success)
+                                }.onFailure { err ->
+                                    backupStatusError = true
+                                    backupStatusMessage = context.getString(R.string.backup_error_generic, err.message ?: "Import")
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("history_import_merge_button"),
+                    ) {
+                        Text(stringResource(R.string.backup_import_merge))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportPayload = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            modifier = Modifier.testTag("history_import_mode_dialog"),
         )
     }
 }
@@ -1774,9 +1974,9 @@ private fun EditHistorySessionDialog(
     }
     val initialPlannedMinutes = remember(dialogKey, session?.plannedDurationSec) {
         if (session != null) {
-            (session.plannedDurationSec / 60).coerceAtLeast(1).toString()
+            formatDurationHm((session.plannedDurationSec / 60).coerceAtLeast(1))
         } else {
-            "15"
+            formatDurationHm(15)
         }
     }
 
@@ -1846,7 +2046,7 @@ private fun EditHistorySessionDialog(
         IntervalType.BREAK -> 90
         IntervalType.IDLE -> 720
     }
-    val parsedPlannedMin = plannedMinutesText.trim().toIntOrNull()?.takeIf { it in 1..maxPlannedMin }
+    val parsedPlannedMin = parseDurationMinutes(plannedMinutesText)?.takeIf { it in 1..maxPlannedMin }
 
     val defaultBreakTitle = stringResource(R.string.default_break_title)
     val defaultWorkTitle = stringResource(R.string.default_work_title)
@@ -2022,7 +2222,7 @@ private fun EditHistorySessionDialog(
                                                         selectedColorArgb = it
                                                         manuallyPickedColor = false
                                                     }
-                                                    plannedMinutesText = tpl.avgActualMinutes.toString()
+                                                    plannedMinutesText = formatDurationHm(tpl.avgActualMinutes.coerceAtLeast(1))
                                                     autofillAppliedKey = TitleColorHelper.normalizeTitleKey(tpl.title)
                                                     appliedTemplate = tpl
                                                     if (isCreating && parsedRange is ParsedTimeRangeResult.Valid) {
@@ -2176,7 +2376,7 @@ private fun EditHistorySessionDialog(
                         onApplyAutofill = { match ->
                             title = match.title
                             purpose = match.purpose
-                            plannedMinutesText = match.workMinutes.toString()
+                            plannedMinutesText = formatDurationHm(match.workMinutes.coerceAtLeast(1))
                             description = match.description
                             tags.clear()
                             tags.addAll(match.tags)
@@ -2258,64 +2458,48 @@ private fun EditHistorySessionDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OutlinedTextField(
+                    TimeOfDayField(
                         value = startText,
                         onValueChange = { startText = it },
-                        label = { Text(stringResource(R.string.session_start_time_label)) },
-                        singleLine = true,
+                        label = stringResource(R.string.session_start_time_label),
+                        dialTitle = stringResource(R.string.dial_pick_start_time_title),
                         isError = parsedRange is ParsedTimeRangeResult.InvalidFormat && !parsedRange.isEndField ||
                             parsedRange is ParsedTimeRangeResult.EndBeforeOrEqualStart,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        trailingIcon = {
-                            ClearFieldTrailingIcon(
-                                text = startText,
-                                onClear = { startText = "" },
-                                testTag = "edit_session_start_clear",
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("edit_session_start_input"),
+                        fieldTestTag = "edit_session_start_input",
+                        dialButtonTestTag = "edit_session_start_dial_button",
+                        clearTestTag = "edit_session_start_clear",
+                        defaultHour = 9,
+                        defaultMinute = 0,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    TimeOfDayField(
                         value = endText,
                         onValueChange = { endText = it },
-                        label = { Text(stringResource(R.string.session_end_time_label)) },
-                        singleLine = true,
+                        label = stringResource(R.string.session_end_time_label),
+                        dialTitle = stringResource(R.string.dial_pick_end_time_title),
                         isError = parsedRange is ParsedTimeRangeResult.InvalidFormat && parsedRange.isEndField ||
                             parsedRange is ParsedTimeRangeResult.EndBeforeOrEqualStart ||
                             isDurationTooShort,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        trailingIcon = {
-                            ClearFieldTrailingIcon(
-                                text = endText,
-                                onClear = { endText = "" },
-                                testTag = "edit_session_end_clear",
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("edit_session_end_input"),
+                        fieldTestTag = "edit_session_end_input",
+                        dialButtonTestTag = "edit_session_end_dial_button",
+                        clearTestTag = "edit_session_end_clear",
+                        defaultHour = 9,
+                        defaultMinute = 30,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
-                OutlinedTextField(
+                DurationHmField(
                     value = plannedMinutesText,
-                    onValueChange = { raw -> plannedMinutesText = raw.filter { it.isDigit() } },
-                    label = { Text(stringResource(R.string.session_planned_minutes_label)) },
-                    singleLine = true,
+                    onValueChange = { plannedMinutesText = it },
+                    label = stringResource(R.string.session_planned_minutes_label),
+                    dialTitle = stringResource(R.string.dial_pick_duration_title),
+                    minMinutes = 1,
+                    maxMinutes = maxPlannedMin,
                     isError = parsedPlannedMin == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    trailingIcon = {
-                        ClearFieldTrailingIcon(
-                            text = plannedMinutesText,
-                            onClear = { plannedMinutesText = "" },
-                            testTag = "edit_session_planned_clear",
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("edit_session_planned_input"),
+                    fieldTestTag = "edit_session_planned_input",
+                    dialButtonTestTag = "edit_session_planned_dial_button",
+                    clearTestTag = "edit_session_planned_clear",
                 )
 
                 when (parsedRange) {
