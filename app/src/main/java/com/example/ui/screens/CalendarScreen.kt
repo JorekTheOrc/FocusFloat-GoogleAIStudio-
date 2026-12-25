@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +36,8 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Repeat
@@ -127,16 +132,9 @@ fun CalendarScreen(
 ) {
     val todayKey = remember { CalendarScheduleHelper.dateKeyFor() }
     var selectedDateKey by remember { mutableStateOf(todayKey) }
+    var isMonthExpanded by remember { mutableStateOf(false) }
     var displayedMonthCal by remember {
-        mutableStateOf(
-            Calendar.getInstance().apply {
-                set(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-        )
+        mutableStateOf(monthStartCalendarForKey(todayKey))
     }
 
     var editingSession by remember { mutableStateOf<ScheduledSessionEntity?>(null) }
@@ -170,8 +168,8 @@ fun CalendarScreen(
                     .padding(innerPadding),
             ) {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 760.dp)
@@ -186,7 +184,8 @@ fun CalendarScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.calendar_title),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -196,20 +195,18 @@ fun CalendarScreen(
                                 onClick = {
                                     val freshToday = CalendarScheduleHelper.dateKeyFor()
                                     selectedDateKey = freshToday
-                                    displayedMonthCal = Calendar.getInstance().apply {
-                                        set(Calendar.DAY_OF_MONTH, 1)
-                                        set(Calendar.HOUR_OF_DAY, 0)
-                                        set(Calendar.MINUTE, 0)
-                                        set(Calendar.SECOND, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }
+                                    displayedMonthCal = monthStartCalendarForKey(freshToday)
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("calendar_today_button"),
                             ) {
-                                Text(stringResource(R.string.calendar_today_btn))
+                                Text(
+                                    text = stringResource(R.string.calendar_today_btn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
@@ -219,19 +216,41 @@ fun CalendarScreen(
                             monthStartCal = displayedMonthCal,
                             selectedDateKey = selectedDateKey,
                             todayKey = todayKey,
+                            isExpanded = isMonthExpanded,
                             scheduledSessions = scheduledSessions,
                             titleColorMap = titleColorMap,
-                            onPreviousMonth = {
-                                displayedMonthCal = (displayedMonthCal.clone() as Calendar).apply {
-                                    add(Calendar.MONTH, -1)
+                            onToggleExpanded = {
+                                if (!isMonthExpanded) {
+                                    displayedMonthCal = monthStartCalendarForKey(selectedDateKey)
+                                }
+                                isMonthExpanded = !isMonthExpanded
+                            },
+                            onPreviousPeriod = {
+                                if (isMonthExpanded) {
+                                    displayedMonthCal = (displayedMonthCal.clone() as Calendar).apply {
+                                        add(Calendar.MONTH, -1)
+                                    }
+                                } else {
+                                    val shifted = shiftDateKeyByDays(selectedDateKey, -7)
+                                    selectedDateKey = shifted
+                                    displayedMonthCal = monthStartCalendarForKey(shifted)
                                 }
                             },
-                            onNextMonth = {
-                                displayedMonthCal = (displayedMonthCal.clone() as Calendar).apply {
-                                    add(Calendar.MONTH, 1)
+                            onNextPeriod = {
+                                if (isMonthExpanded) {
+                                    displayedMonthCal = (displayedMonthCal.clone() as Calendar).apply {
+                                        add(Calendar.MONTH, 1)
+                                    }
+                                } else {
+                                    val shifted = shiftDateKeyByDays(selectedDateKey, 7)
+                                    selectedDateKey = shifted
+                                    displayedMonthCal = monthStartCalendarForKey(shifted)
                                 }
                             },
-                            onSelectDate = { dateKey -> selectedDateKey = dateKey },
+                            onSelectDate = { dateKey ->
+                                selectedDateKey = dateKey
+                                displayedMonthCal = monthStartCalendarForKey(dateKey)
+                            },
                         )
                     }
 
@@ -240,23 +259,26 @@ fun CalendarScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.calendar_day_schedule_header, headerDate),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
                             if (dayEvents.isNotEmpty()) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                 ) {
                                     Text(
                                         text = stringResource(R.string.calendar_events_count, dayEvents.size),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
                             }
@@ -266,7 +288,7 @@ fun CalendarScreen(
                     if (dayEvents.isEmpty()) {
                         item {
                             Card(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                 ),
@@ -278,24 +300,24 @@ fun CalendarScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 28.dp, horizontal = 20.dp),
+                                        .padding(vertical = 18.dp, horizontal = 16.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.CalendarMonth,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(32.dp),
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = stringResource(R.string.calendar_empty_day),
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         textAlign = TextAlign.Center,
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = stringResource(R.string.calendar_empty_day_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
                                     )
@@ -381,83 +403,201 @@ fun CalendarScreen(
     }
 }
 
+private fun calendarFromDateKey(dateKey: String): Calendar {
+    val parts = dateKey.split("-")
+    return Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        if (parts.size == 3) {
+            val year = parts[0].toIntOrNull()
+            val month = parts[1].toIntOrNull()
+            val day = parts[2].toIntOrNull()
+            if (year != null && month != null && day != null) {
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, (month - 1).coerceIn(0, 11))
+                set(Calendar.DAY_OF_MONTH, day.coerceIn(1, getActualMaximum(Calendar.DAY_OF_MONTH)))
+            }
+        }
+    }
+}
+
+private fun monthStartCalendarForKey(dateKey: String): Calendar =
+    calendarFromDateKey(dateKey).apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+private fun shiftDateKeyByDays(dateKey: String, deltaDays: Int): String {
+    val cal = calendarFromDateKey(dateKey)
+    cal.add(Calendar.DAY_OF_YEAR, deltaDays)
+    return CalendarScheduleHelper.dateKeyFor(cal.timeInMillis)
+}
+
+private fun weekDatesForKey(dateKey: String): List<String> {
+    val cal = calendarFromDateKey(dateKey)
+    val mondayOffset = CalendarScheduleHelper.mondayIndexFromCalendarDay(cal.get(Calendar.DAY_OF_WEEK))
+    cal.add(Calendar.DAY_OF_YEAR, -mondayOffset)
+    return List(7) { idx ->
+        val dayCal = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, idx) }
+        CalendarScheduleHelper.dateKeyFor(dayCal.timeInMillis)
+    }
+}
+
 @Composable
 private fun CalendarMonthCard(
     monthStartCal: Calendar,
     selectedDateKey: String,
     todayKey: String,
+    isExpanded: Boolean,
     scheduledSessions: List<ScheduledSessionEntity>,
     titleColorMap: Map<String, Long>,
-    onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit,
+    onToggleExpanded: () -> Unit,
+    onPreviousPeriod: () -> Unit,
+    onNextPeriod: () -> Unit,
     onSelectDate: (String) -> Unit,
 ) {
-    val monthTitle = remember(monthStartCal.timeInMillis) {
+    val headerCalMillis = if (isExpanded) {
+        monthStartCal.timeInMillis
+    } else {
+        remember(selectedDateKey) { calendarFromDateKey(selectedDateKey).timeInMillis }
+    }
+    val monthTitle = remember(headerCalMillis) {
         SimpleDateFormat("LLLL yyyy", Locale.getDefault())
-            .format(monthStartCal.time)
+            .format(Date(headerCalMillis))
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
     }
 
-    val daysInGrid = remember(monthStartCal.timeInMillis) {
-        val firstDayOffset = CalendarScheduleHelper.mondayIndexFromCalendarDay(
-            monthStartCal.get(Calendar.DAY_OF_WEEK)
-        )
-        val maxDay = monthStartCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val cells = mutableListOf<String?>()
-        repeat(firstDayOffset) { cells.add(null) }
-        for (day in 1..maxDay) {
-            val cellCal = (monthStartCal.clone() as Calendar).apply {
-                set(Calendar.DAY_OF_MONTH, day)
+    val visibleRows = remember(monthStartCal.timeInMillis, selectedDateKey, isExpanded) {
+        if (isExpanded) {
+            val firstDayOffset = CalendarScheduleHelper.mondayIndexFromCalendarDay(
+                monthStartCal.get(Calendar.DAY_OF_WEEK)
+            )
+            val maxDay = monthStartCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val cells = mutableListOf<String?>()
+            repeat(firstDayOffset) { cells.add(null) }
+            for (day in 1..maxDay) {
+                val cellCal = (monthStartCal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, day)
+                }
+                cells.add(CalendarScheduleHelper.dateKeyFor(cellCal.timeInMillis))
             }
-            cells.add(CalendarScheduleHelper.dateKeyFor(cellCal.timeInMillis))
+            while (cells.size % 7 != 0) {
+                cells.add(null)
+            }
+            cells.chunked(7)
+        } else {
+            listOf(weekDatesForKey(selectedDateKey))
         }
-        while (cells.size % 7 != 0) {
-            cells.add(null)
+    }
+
+    val eventCountsByDate = remember(scheduledSessions, visibleRows) {
+        val allDates = visibleRows.flatten().filterNotNull()
+        allDates.associateWith { dateKey ->
+            scheduledSessions.filter {
+                it.isEnabled && CalendarScheduleHelper.occursOnDate(it, dateKey)
+            }
         }
-        cells.chunked(7)
     }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("calendar_collapsible_card"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 IconButton(
-                    onClick = onPreviousMonth,
-                    modifier = Modifier.testTag("calendar_prev_month_button"),
+                    onClick = onPreviousPeriod,
+                    modifier = Modifier.testTag(
+                        if (isExpanded) "calendar_prev_month_button" else "calendar_prev_week_button"
+                    ),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = stringResource(R.string.calendar_prev_month),
+                        contentDescription = stringResource(
+                            if (isExpanded) R.string.calendar_prev_month else R.string.calendar_prev_week
+                        ),
                     )
                 }
                 Text(
                     text = monthTitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                Surface(
+                    onClick = onToggleExpanded,
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("calendar_toggle_expand_button"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isExpanded) R.string.calendar_view_week else R.string.calendar_view_month
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = if (isExpanded) {
+                                Icons.Rounded.KeyboardArrowUp
+                            } else {
+                                Icons.Rounded.KeyboardArrowDown
+                            },
+                            contentDescription = stringResource(
+                                if (isExpanded) R.string.calendar_collapse_week_cd else R.string.calendar_expand_month_cd
+                            ),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
                 IconButton(
-                    onClick = onNextMonth,
-                    modifier = Modifier.testTag("calendar_next_month_button"),
+                    onClick = onNextPeriod,
+                    modifier = Modifier.testTag(
+                        if (isExpanded) "calendar_next_month_button" else "calendar_next_week_button"
+                    ),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.calendar_next_month),
+                        contentDescription = stringResource(
+                            if (isExpanded) R.string.calendar_next_month else R.string.calendar_next_week
+                        ),
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 WEEKDAY_SHORT_LABELS.forEach { label ->
@@ -471,12 +611,12 @@ private fun CalendarMonthCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            daysInGrid.forEach { week ->
+            visibleRows.forEach { week ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     week.forEach { dateKey ->
                         if (dateKey == null) {
@@ -485,45 +625,51 @@ private fun CalendarMonthCard(
                             val dayNum = dateKey.takeLast(2).toIntOrNull() ?: 1
                             val isSelected = dateKey == selectedDateKey
                             val isToday = dateKey == todayKey
-                            val eventsForDay = scheduledSessions.filter {
-                                it.isEnabled && CalendarScheduleHelper.occursOnDate(it, dateKey)
-                            }
-                            Surface(
-                                onClick = { onSelectDate(dateKey) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primaryContainer
-                                    isToday -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                                    else -> Color.Transparent
-                                },
-                                border = if (isToday && !isSelected) {
-                                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-                                } else {
-                                    null
-                                },
+                            val eventsForDay = eventCountsByDate[dateKey].orEmpty()
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .height(48.dp)
-                                    .testTag("calendar_day_$dateKey"),
+                                    .height(48.dp),
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
+                                Surface(
+                                    onClick = { onSelectDate(dateKey) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.primaryContainer
+                                        isToday -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                        else -> Color.Transparent
+                                    },
+                                    border = if (isToday && !isSelected) {
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("calendar_day_$dateKey"),
                                 ) {
-                                    Text(
-                                        text = "$dayNum",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                    if (eventsForDay.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.height(5.dp),
+                                        ) {
                                             eventsForDay.take(3).forEach { ev ->
                                                 val dotColor = resolveSessionDisplayColor(
                                                     title = ev.title,
@@ -532,7 +678,7 @@ private fun CalendarMonthCard(
                                                 )
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(5.dp)
+                                                        .size(4.dp)
                                                         .clip(CircleShape)
                                                         .background(dotColor),
                                                 )
@@ -588,7 +734,7 @@ private fun ScheduledEventCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
@@ -604,26 +750,40 @@ private fun ScheduledEventCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = accentColor.copy(alpha = 0.16f),
                 ) {
                     Text(
                         text = rangeStr,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = accentColor,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .longPressTextPreview(
+                            title = event.title,
+                            body = previewBody,
+                            accentColor = accentColor,
+                        ),
+                )
                 Switch(
                     checked = event.isEnabled,
                     onCheckedChange = onToggleEnabled,
@@ -631,124 +791,107 @@ private fun ScheduledEventCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = event.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.longPressTextPreview(
-                    title = event.title,
-                    body = previewBody,
-                    accentColor = accentColor,
-                ),
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SessionPurposeBadge(purpose = event.purpose)
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (event.timingMode == SessionTimingMode.STOPWATCH && event.stopwatchAlertMinutes > 0) {
-                                "$modeLabel • ${formatMinutesShort(event.stopwatchAlertMinutes)}"
-                            } else {
-                                "$modeLabel • ${formatMinutesShort(event.windowDurationMinutes)}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Repeat,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = repeatLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (event.autoStartWithOverlay) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accentColor.copy(alpha = 0.12f),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Layers,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.notif_toggle_overlay),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accentColor,
-                            )
-                        }
-                    }
-                }
-            }
-
             if (event.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = event.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.longPressTextPreview(
-                        title = event.title,
-                        body = event.description,
-                        accentColor = accentColor,
-                    ),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .longPressTextPreview(
+                            title = event.title,
+                            body = event.description,
+                            accentColor = accentColor,
+                        ),
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
             Row(
-                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    SessionPurposeBadge(purpose = event.purpose, compact = true)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (event.timingMode == SessionTimingMode.STOPWATCH && event.stopwatchAlertMinutes > 0) {
+                                    "$modeLabel • ${formatMinutesShort(event.stopwatchAlertMinutes)}"
+                                } else {
+                                    "$modeLabel • ${formatMinutesShort(event.windowDurationMinutes)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Repeat,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = repeatLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (event.autoStartWithOverlay) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = accentColor.copy(alpha = 0.12f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Layers,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = stringResource(R.string.notif_toggle_overlay),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                )
+                            }
+                        }
+                    }
+                }
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier.testTag("calendar_edit_${event.id}"),
@@ -756,6 +899,7 @@ private fun ScheduledEventCard(
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = stringResource(R.string.calendar_edit_event),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 IconButton(
@@ -766,6 +910,7 @@ private fun ScheduledEventCard(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = stringResource(R.string.delete),
                         tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

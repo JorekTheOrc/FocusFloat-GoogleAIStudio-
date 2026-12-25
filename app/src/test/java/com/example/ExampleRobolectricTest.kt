@@ -8,6 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -1676,5 +1680,89 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("session_pause_breakdown_card").assertExists()
         composeRule.onNodeWithTag("pause_interval_row_0").assertExists()
         composeRule.onNodeWithTag("pause_interval_row_1").assertExists()
+    }
+
+    @Test
+    fun `calendar defaults to 7 day week strip and toggles month expansion`() {
+        val calendarDayMatcher = SemanticsMatcher("testTag starts with calendar_day_") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("calendar_day_") == true
+        }
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                CalendarScreen(
+                    scheduledSessions = emptyList(),
+                    presets = emptyList(),
+                    history = emptyList(),
+                    tagHistory = emptyList(),
+                    titleColors = emptyList(),
+                    titleColorMap = emptyMap(),
+                    onSaveScheduledSession = { _, _ -> },
+                    onToggleScheduledEnabled = { _, _ -> },
+                    onDeleteScheduledSession = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("calendar_prev_week_button").assertExists()
+        composeRule.onNodeWithTag("calendar_next_week_button").assertExists()
+        composeRule.onAllNodes(calendarDayMatcher).assertCountEquals(7)
+
+        composeRule.onNodeWithTag("calendar_toggle_expand_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_prev_month_button").assertExists()
+        val monthDayCount = composeRule.onAllNodes(calendarDayMatcher).fetchSemanticsNodes().size
+        assert(monthDayCount >= 28) { "Expected full month days >= 28, got $monthDayCount" }
+
+        composeRule.onNodeWithTag("calendar_toggle_expand_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(calendarDayMatcher).assertCountEquals(7)
+    }
+
+    @Test
+    fun `history statistics card starts collapsed and expands on tap`() {
+        val now = System.currentTimeMillis()
+        val session = SessionHistoryEntity(
+            id = 77L,
+            title = "Focus Block",
+            type = IntervalType.WORK,
+            startTimeMillis = now - 1_500_000L,
+            endTimeMillis = now,
+            plannedDurationSec = 1500,
+            actualDurationSec = 1500,
+            status = SessionStatus.COMPLETED,
+            tags = listOf("deep"),
+        )
+        composeRule.setContent {
+            FocusFloatTheme(darkTheme = true) {
+                FullTextPreviewHost {
+                    HistoryScreen(
+                        sessions = listOf(session),
+                        trashedSessions = emptyList(),
+                        presets = emptyList(),
+                        tagHistory = emptyList(),
+                        titleColors = emptyList(),
+                        titleColorMap = emptyMap(),
+                        nonWorkSinceMillis = 0L,
+                        onUpdateSession = { _, _ -> },
+                        onDeleteSession = {},
+                        onClearHistory = {},
+                        onRenameTagEverywhere = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("history_stats_toggle_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("history_stats_expanded_content").assertDoesNotExist()
+        composeRule.onNodeWithTag("breakdown_mode_tags").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("history_stats_toggle_header").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("history_stats_expanded_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("breakdown_mode_tags").assertExists()
+
+        composeRule.onNodeWithTag("history_stats_toggle_header").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("history_stats_expanded_content").assertDoesNotExist()
     }
 }

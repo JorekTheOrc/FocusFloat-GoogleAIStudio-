@@ -464,4 +464,16 @@
     <string name="goal_carousel_added_hint">In today\'s goal (tap to remove)</string>
     <string name="cd_goal_carousel_prev">Previous suggested activity</string>
     <string name="cd_goal_carousel_next">Next suggested activity</string>
+
+    <!-- Compact Collapsible Calendar & History Statistics -->
+    <string name="calendar_prev_week">Previous week</string>
+    <string name="calendar_next_week">Next week</string>
+    <string name="calendar_view_month">Month</string>
+    <string name="calendar_view_week">Week</string>
+    <string name="calendar_expand_month_cd">Expand full month calendar</string>
+    <string name="calendar_collapse_week_cd">Collapse calendar to week</string>
+    <string name="history_stats_title">Statistics</string>
+    <string name="history_stats_compact_summary">Today: %1$s · Week: %2$s</string>
+    <string name="history_stats_expand_cd">Expand statistics</string>
+    <string name="history_stats_collapse_cd">Collapse statistics</string>
 </resources>

@@ -176,9 +176,9 @@ fun PresetsScreen(
                     .fillMaxSize()
                     .widthIn(max = 920.dp)
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 if (isSelectionMode) {
                     val allSelected = deletablePresetIds.isNotEmpty() &&
                         selectedPresetIds.containsAll(deletablePresetIds)
@@ -206,7 +206,7 @@ fun PresetsScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.presets_title),
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -220,12 +220,12 @@ fun PresetsScreen(
                     }
                     Text(
                         text = stringResource(R.string.presets_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 if (catalogItems.isEmpty()) {
                     Box(
@@ -234,23 +234,23 @@ fun PresetsScreen(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(20.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Layers,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp),
+                                modifier = Modifier.size(40.dp),
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = stringResource(R.string.presets_empty_title),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = stringResource(R.string.presets_empty_desc),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
@@ -259,9 +259,9 @@ fun PresetsScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 88.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(catalogItems, key = { it.key }) { item ->
@@ -417,7 +417,7 @@ private fun PresetManagementCard(
 
     val cardGestureModifier = if (isSelectable) {
         Modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = {
                     if (isSelectionMode) {
@@ -436,7 +436,7 @@ private fun PresetManagementCard(
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
         ),
@@ -450,7 +450,7 @@ private fun PresetManagementCard(
             .then(cardGestureModifier)
             .testTag("preset_card_${item.key}"),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)) {
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -631,10 +631,10 @@ private fun PresetManagementCard(
             }
 
             if (item.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = item.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -649,10 +649,10 @@ private fun PresetManagementCard(
             }
 
             if (item.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     item.tags.forEach { tag ->
                         TagChipBadge(
@@ -665,12 +665,12 @@ private fun PresetManagementCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
+                    .height(5.dp)
                     .clip(RoundedCornerShape(3.dp)),
             ) {
                 Box(
@@ -690,7 +690,7 @@ private fun PresetManagementCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -741,7 +741,7 @@ private fun PresetManagementCard(
                         onClick = onStart,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = titleColor),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("start_preset_${item.key}"),
                     ) {
                         Icon(
@@ -750,7 +750,10 @@ private fun PresetManagementCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.preset_start_now))
+                        Text(
+                            text = stringResource(R.string.preset_start_now),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }

@@ -464,4 +464,16 @@
     <string name="goal_carousel_added_hint">В цели дня (нажмите, чтобы убрать)</string>
     <string name="cd_goal_carousel_prev">Предыдущее занятие</string>
     <string name="cd_goal_carousel_next">Следующее занятие</string>
+
+    <!-- Компактный сворачиваемый Календарь и Статистика -->
+    <string name="calendar_prev_week">Предыдущая неделя</string>
+    <string name="calendar_next_week">Следующая неделя</string>
+    <string name="calendar_view_month">Месяц</string>
+    <string name="calendar_view_week">Неделя</string>
+    <string name="calendar_expand_month_cd">Развернуть календарь на месяц</string>
+    <string name="calendar_collapse_week_cd">Свернуть календарь до недели</string>
+    <string name="history_stats_title">Статистика</string>
+    <string name="history_stats_compact_summary">Сегодня: %1$s · Неделя: %2$s</string>
+    <string name="history_stats_expand_cd">Развернуть статистику</string>
+    <string name="history_stats_collapse_cd">Свернуть статистику</string>
 </resources>

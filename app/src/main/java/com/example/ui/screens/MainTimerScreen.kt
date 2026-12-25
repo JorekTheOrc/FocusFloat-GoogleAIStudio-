@@ -618,7 +618,7 @@ fun MainTimerScreen(
                 onAdjustMinutes = onAdjustMinutes,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Quick-Start Presets Strip: Recent Sessions + Manually Pinned Presets (long-press to Pin/Unpin)
             if (quickPresets.isNotEmpty()) {
@@ -630,20 +630,21 @@ fun MainTimerScreen(
                         imageVector = Icons.Rounded.Layers,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.quick_presets_header),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(quickPresets, key = { it.key }) { item ->
@@ -1928,7 +1929,7 @@ private fun QuickPresetCard(
 
     Box {
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
             ),
@@ -1937,15 +1938,15 @@ private fun QuickPresetCard(
                 color = titleColor.copy(alpha = if (item.isPinned) 0.62f else 0.42f),
             ),
             modifier = Modifier
-                .width(178.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .width(162.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .combinedClickable(
                     onClick = onStart,
                     onLongClick = { menuExpanded = true },
                 )
                 .testTag("quick_preset_${item.key}"),
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(9.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1993,19 +1994,20 @@ private fun QuickPresetCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(titleColor),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

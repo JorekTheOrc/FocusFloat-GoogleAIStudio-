@@ -3,8 +3,15 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -45,6 +52,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Schedule
@@ -648,9 +657,9 @@ fun HistoryScreen(
                 .fillMaxSize()
                 .widthIn(max = 920.dp)
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             if (isSelectionMode) {
                 val visibleIds = remember(filtered) { filtered.map { it.id }.toSet() }
                 val allSelected = visibleIds.isNotEmpty() && selectedSessionIds.containsAll(visibleIds)
@@ -682,7 +691,8 @@ fun HistoryScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.history_title),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -767,10 +777,10 @@ fun HistoryScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Time & Type Filter Chips
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     FilterChip(
                         selected = timeFilter == TimeFilter.TODAY,
@@ -934,11 +944,11 @@ fun HistoryScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 88.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("history_lazy_list"),
@@ -1261,231 +1271,302 @@ private fun HistorySummaryAnalyticsCard(
     val maxSeconds = remember(summary.bars) {
         (summary.bars.maxOfOrNull { it.focusSeconds } ?: 0).coerceAtLeast(1)
     }
+    var isStatsExpanded by remember { mutableStateOf(false) }
     var showAllBreakdown by remember(breakdownMode, breakdownItems.size) { mutableStateOf(false) }
     val visibleItems = remember(breakdownItems, showAllBreakdown) {
         if (showAllBreakdown || breakdownItems.size <= 5) breakdownItems else breakdownItems.take(5)
     }
+    val todayFocusShort = formatDurationCompact(summary.todayWorkSeconds)
+    val weekFocusShort = formatDurationCompact(summary.weekWorkSeconds)
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
-        border = BorderStroke(1.dp, WorkIndigo.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, WorkIndigo.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("unified_history_summary_card"),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isStatsExpanded = !isStatsExpanded }
+                    .minimumInteractiveComponentSize()
+                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                    .testTag("history_stats_toggle_header"),
             ) {
-                Text(
-                    text = stringResource(R.string.history_overview_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                if (filteredTotalCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "$filteredCompletedCount/$filteredTotalCount • $filteredCompletionRate%",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            text = stringResource(R.string.history_stats_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        if (isStatsExpanded && filteredTotalCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = "$filteredCompletedCount/$filteredTotalCount • $filteredCompletionRate%",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
-                }
-            }
-
-            if (summary.liveIdleSeconds >= 60) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = IdleAmber.copy(alpha = 0.14f),
-                    modifier = Modifier.testTag("live_idle_badge"),
-                ) {
                     Text(
                         text = stringResource(
-                            R.string.history_live_idle,
-                            formatDurationCompact(summary.liveIdleSeconds),
+                            R.string.history_stats_compact_summary,
+                            todayFocusShort,
+                            weekFocusShort,
                         ),
-                        style = MaterialTheme.typography.labelMedium,
                         fontFamily = MonoFontFamily,
-                        color = IdleAmber,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("history_stats_expand_icon"),
+                ) {
+                    Icon(
+                        imageVector = if (isStatsExpanded) {
+                            Icons.Rounded.KeyboardArrowUp
+                        } else {
+                            Icons.Rounded.KeyboardArrowDown
+                        },
+                        contentDescription = stringResource(
+                            if (isStatsExpanded) R.string.history_stats_collapse_cd else R.string.history_stats_expand_cd
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
+            AnimatedVisibility(
+                visible = isStatsExpanded,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ) + fadeIn(tween(180)),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ) + fadeOut(tween(140)),
             ) {
-                SummaryPeriodTile(
-                    label = stringResource(R.string.history_today_label),
-                    workText = formatDurationCompact(summary.todayWorkSeconds),
-                    breakText = stringResource(
-                        R.string.history_breaks_value,
-                        formatDurationCompact(summary.todayBreakSeconds),
-                    ),
-                    idleText = stringResource(
-                        R.string.history_idle_value,
-                        formatDurationCompact(summary.todayIdleSeconds),
-                    ),
-                    sessionsText = stringResource(
-                        R.string.history_sessions_count,
-                        summary.todayCompletedWorkCount,
-                    ),
-                    accent = WorkIndigo,
-                    modifier = Modifier.weight(1f),
-                )
-                SummaryPeriodTile(
-                    label = stringResource(R.string.history_week_label),
-                    workText = formatDurationCompact(summary.weekWorkSeconds),
-                    breakText = stringResource(
-                        R.string.history_breaks_value,
-                        formatDurationCompact(summary.weekBreakSeconds),
-                    ),
-                    idleText = stringResource(
-                        R.string.history_idle_value,
-                        formatDurationCompact(summary.weekIdleSeconds),
-                    ),
-                    sessionsText = stringResource(
-                        R.string.history_sessions_count,
-                        summary.weekCompletedWorkCount,
-                    ),
-                    accent = BreakEmerald,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-            ) {
-                summary.bars.forEach { bar ->
-                    val fraction = if (bar.focusSeconds <= 0) 0.12f
-                    else (0.18f + 0.82f * (bar.focusSeconds.toFloat() / maxSeconds.toFloat())).coerceIn(0.18f, 1f)
-                    val barColor = when {
-                        bar.focusSeconds <= 0 -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        bar.isToday -> WorkIndigo
-                        else -> BreakEmerald.copy(alpha = 0.78f)
-                    }
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(18.dp)
-                                .height((26f * fraction).dp)
-                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
-                                .background(barColor),
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = bar.dayLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (bar.isToday) WorkIndigo else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (bar.isToday) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(R.string.history_breakdown_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                        .testTag("history_stats_expanded_content"),
                 ) {
-                    Row(modifier = Modifier.padding(2.dp)) {
-                        BreakdownToggleTab(
-                            label = stringResource(R.string.breakdown_by_tags),
-                            selected = breakdownMode == BreakdownMode.TAGS,
-                            onClick = { onBreakdownModeChange(BreakdownMode.TAGS) },
-                            modifier = Modifier.testTag("breakdown_mode_tags"),
-                        )
-                        BreakdownToggleTab(
-                            label = stringResource(R.string.breakdown_by_titles),
-                            selected = breakdownMode == BreakdownMode.TITLES,
-                            onClick = { onBreakdownModeChange(BreakdownMode.TITLES) },
-                            modifier = Modifier.testTag("breakdown_mode_titles"),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (breakdownItems.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.breakdown_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    visibleItems.forEach { item ->
-                        val isSelected = when (breakdownMode) {
-                            BreakdownMode.TAGS -> if (item.isUntaggedBucket) {
-                                selectedTagFilter == UNTAGGED_FILTER_KEY
-                            } else {
-                                selectedTagFilter.equals(item.key, ignoreCase = true)
-                            }
-                            BreakdownMode.TITLES -> selectedTitleFilter.equals(item.key, ignoreCase = true)
-                        }
-                        BreakdownProgressRow(
-                            item = item,
-                            isTagMode = breakdownMode == BreakdownMode.TAGS,
-                            isSelected = isSelected,
-                            onClick = { onBreakdownItemClick(item) },
-                        )
-                    }
-
-                    if (breakdownItems.size > 5) {
-                        TextButton(
-                            onClick = { showAllBreakdown = !showAllBreakdown },
-                            modifier = Modifier.align(Alignment.End),
+                    if (summary.liveIdleSeconds >= 60) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = IdleAmber.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .testTag("live_idle_badge"),
                         ) {
                             Text(
-                                text = if (showAllBreakdown) {
-                                    "−"
-                                } else {
-                                    "+${breakdownItems.size - 5}"
-                                },
+                                text = stringResource(
+                                    R.string.history_live_idle,
+                                    formatDurationCompact(summary.liveIdleSeconds),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                color = IdleAmber,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SummaryPeriodTile(
+                            label = stringResource(R.string.history_today_label),
+                            workText = todayFocusShort,
+                            breakText = stringResource(
+                                R.string.history_breaks_value,
+                                formatDurationCompact(summary.todayBreakSeconds),
+                            ),
+                            idleText = stringResource(
+                                R.string.history_idle_value,
+                                formatDurationCompact(summary.todayIdleSeconds),
+                            ),
+                            sessionsText = stringResource(
+                                R.string.history_sessions_count,
+                                summary.todayCompletedWorkCount,
+                            ),
+                            accent = WorkIndigo,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SummaryPeriodTile(
+                            label = stringResource(R.string.history_week_label),
+                            workText = weekFocusShort,
+                            breakText = stringResource(
+                                R.string.history_breaks_value,
+                                formatDurationCompact(summary.weekBreakSeconds),
+                            ),
+                            idleText = stringResource(
+                                R.string.history_idle_value,
+                                formatDurationCompact(summary.weekIdleSeconds),
+                            ),
+                            sessionsText = stringResource(
+                                R.string.history_sessions_count,
+                                summary.weekCompletedWorkCount,
+                            ),
+                            accent = BreakEmerald,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp),
+                    ) {
+                        summary.bars.forEach { bar ->
+                            val fraction = if (bar.focusSeconds <= 0) 0.12f
+                            else (0.18f + 0.82f * (bar.focusSeconds.toFloat() / maxSeconds.toFloat())).coerceIn(0.18f, 1f)
+                            val barColor = when {
+                                bar.focusSeconds <= 0 -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                bar.isToday -> WorkIndigo
+                                else -> BreakEmerald.copy(alpha = 0.78f)
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(16.dp)
+                                        .height((22f * fraction).dp)
+                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                                        .background(barColor),
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = bar.dayLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (bar.isToday) WorkIndigo else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (bar.isToday) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.history_breakdown_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                        ) {
+                            Row(modifier = Modifier.padding(2.dp)) {
+                                BreakdownToggleTab(
+                                    label = stringResource(R.string.breakdown_by_tags),
+                                    selected = breakdownMode == BreakdownMode.TAGS,
+                                    onClick = { onBreakdownModeChange(BreakdownMode.TAGS) },
+                                    modifier = Modifier.testTag("breakdown_mode_tags"),
+                                )
+                                BreakdownToggleTab(
+                                    label = stringResource(R.string.breakdown_by_titles),
+                                    selected = breakdownMode == BreakdownMode.TITLES,
+                                    onClick = { onBreakdownModeChange(BreakdownMode.TITLES) },
+                                    modifier = Modifier.testTag("breakdown_mode_titles"),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    if (breakdownItems.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.breakdown_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            visibleItems.forEach { item ->
+                                val isSelected = when (breakdownMode) {
+                                    BreakdownMode.TAGS -> if (item.isUntaggedBucket) {
+                                        selectedTagFilter == UNTAGGED_FILTER_KEY
+                                    } else {
+                                        selectedTagFilter.equals(item.key, ignoreCase = true)
+                                    }
+                                    BreakdownMode.TITLES -> selectedTitleFilter.equals(item.key, ignoreCase = true)
+                                }
+                                BreakdownProgressRow(
+                                    item = item,
+                                    isTagMode = breakdownMode == BreakdownMode.TAGS,
+                                    isSelected = isSelected,
+                                    onClick = { onBreakdownItemClick(item) },
+                                )
+                            }
+
+                            if (breakdownItems.size > 5) {
+                                TextButton(
+                                    onClick = { showAllBreakdown = !showAllBreakdown },
+                                    modifier = Modifier.align(Alignment.End),
+                                ) {
+                                    Text(
+                                        text = if (showAllBreakdown) {
+                                            "−"
+                                        } else {
+                                            "+${breakdownItems.size - 5}"
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1505,11 +1586,11 @@ private fun SummaryPeriodTile(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.11f),
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.10f),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1517,7 +1598,8 @@ private fun SummaryPeriodTile(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = accent,
                 )
                 Text(
@@ -1526,26 +1608,23 @@ private fun SummaryPeriodTile(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = workText,
                 fontFamily = MonoFontFamily,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = breakText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = BreakEmerald,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = idleText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = IdleAmber,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1732,7 +1811,7 @@ private fun SessionHistoryRow(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = cardContainerColor,
         ),
@@ -1742,7 +1821,7 @@ private fun SessionHistoryRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = {
                     if (isSelectionMode) onToggleSelect() else onEdit()
@@ -1760,33 +1839,34 @@ private fun SessionHistoryRow(
             verticalAlignment = Alignment.Top,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .width(3.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(3.dp))
                     .background(accentColor),
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (isWork) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(accentColor),
                         )
                     }
                     Text(
                         text = session.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -1824,21 +1904,21 @@ private fun SessionHistoryRow(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
                     text = dateTimeText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 if (session.description.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = session.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.longPressTextPreview(
                             title = session.title,
@@ -1851,10 +1931,10 @@ private fun SessionHistoryRow(
                 }
 
                 if (session.tags.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         session.tags.forEach { tag ->
                             TagChipBadge(
@@ -1867,7 +1947,7 @@ private fun SessionHistoryRow(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1966,6 +2046,7 @@ private fun SessionHistoryRow(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.cd_edit_session),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                     IconButton(
@@ -1978,6 +2059,7 @@ private fun SessionHistoryRow(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = stringResource(R.string.delete),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
