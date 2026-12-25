@@ -449,4 +449,19 @@
     <string name="header_action_import_json_desc">Импортировать резервную копию из файла JSON (объединить или заменить данные).</string>
     <string name="daily_goal_start_empty_hint">Нажимайте на варианты ниже, чтобы добавить цели на сейчас. Остальные всегда можно добавить позже.</string>
     <string name="daily_goal_clear_all_hint">Цели на сегодня пока не выбраны</string>
+
+    <!-- Живое сохранение, расшифровка пауз, корректировка секундомера и карусель целей -->
+    <string name="status_in_progress">В процессе</string>
+    <string name="history_pause_breakdown_title">Паузы и отвлечения</string>
+    <string name="history_pause_breakdown_empty">За эту сессию пауз и списаний времени не было.</string>
+    <string name="history_pause_kind_pause">Пауза</string>
+    <string name="history_pause_kind_deducted">Вычтено</string>
+    <string name="history_pause_count_badge">%1$d • %2$s</string>
+    <string name="stopwatch_adjust_elapsed_hint">Корректировка прошедшего времени</string>
+    <string name="stopwatch_adjust_target_hint">Быстрая настройка цели сигнала</string>
+    <string name="goal_carousel_empty_hint">Создайте пресет или завершите сессию, чтобы выбирать цели дня здесь.</string>
+    <string name="goal_carousel_tap_to_add">Нажмите, чтобы добавить в цель дня</string>
+    <string name="goal_carousel_added_hint">В цели дня (нажмите, чтобы убрать)</string>
+    <string name="cd_goal_carousel_prev">Предыдущее занятие</string>
+    <string name="cd_goal_carousel_next">Следующее занятие</string>
 </resources>

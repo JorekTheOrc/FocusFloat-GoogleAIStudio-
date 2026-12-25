@@ -41,8 +41,18 @@ object CalendarScheduleHelper {
     const val ALL_WEEKDAYS_MASK = 0b1111111
 
     fun dateKeyFor(millis: Long = System.currentTimeMillis()): String {
-        val fmt = SimpleDateFormat(DATE_PATTERN, Locale.US)
-        return fmt.format(Date(millis))
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return dateKeyFromCalendar(cal)
+    }
+
+    private fun dateKeyFromCalendar(cal: Calendar): String {
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+        )
     }
 
     fun parseDateKey(dateKey: String): Calendar? {
@@ -150,9 +160,17 @@ object CalendarScheduleHelper {
                         val dayCal = (scanStartCal.clone() as Calendar).apply {
                             add(Calendar.DAY_OF_YEAR, offset)
                         }
-                        val dayKey = dateKeyFor(dayCal.timeInMillis)
+                        val dayKey = dateKeyFromCalendar(dayCal)
                         if (session.lastTriggeredDateKey == dayKey) continue
-                        if (!occursOnDate(session, dayKey)) continue
+                        val occursToday = when (session.repeatType) {
+                            ScheduleRepeatType.DAILY -> dayKey >= session.dateKey
+                            ScheduleRepeatType.WEEKDAYS -> {
+                                dayKey >= session.dateKey &&
+                                    (session.weekdaysMask and bitMaskForCalendarDay(dayCal.get(Calendar.DAY_OF_WEEK))) != 0
+                            }
+                            ScheduleRepeatType.ONCE -> dayKey == session.dateKey
+                        }
+                        if (!occursToday) continue
                         val triggerMillis = computeTriggerMillis(dayCal, session.startMinuteOfDay)
                         if (triggerMillis + 59_000L >= nowMillis) {
                             val candidate = ScheduledTriggerCandidate(

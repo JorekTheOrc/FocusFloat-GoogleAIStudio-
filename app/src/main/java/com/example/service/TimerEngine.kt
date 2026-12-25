@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import com.example.data.local.PresetEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.PauseIntervalKind
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.SessionTimingMode
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 
 enum class TimerPhase {
@@ -115,16 +119,31 @@ class TimerEngine(
     private var pausedSessionTitle: String? = null
     private var hasSeededNonWorkTimestamp = false
 
+    private val activeSessionLock = Mutex()
+    private val liveDbRows = mutableMapOf<Long, Long>()
+    private var runTokenCounter: Long = 0L
+    private var activeRunToken: Long = 0L
+    private var lastCheckpointBucket: Int = 0
+    private val currentPauseIntervals = mutableListOf<SessionPauseInterval>()
+    private var currentPauseStartMillis: Long = 0L
+    private var pendingStopwatchAlertWrites: Int = 0
+
     init {
         scope.launch {
             focusRepository.ensureDefaultPresetsSeeded()
+            recoverOrphanedInProgressSessions()
         }
         scope.launch {
             if (_state.value.status == TimerRunStatus.IDLE && !_state.value.isOverlayVisible) {
                 settingsRepository.resetSessionDraftToDefaults()
             }
             settingsRepository.settings.collect { settings ->
-                currentSettings = settings
+                val effectiveAlertMin = if (pendingStopwatchAlertWrites > 0) {
+                    currentSettings.stopwatchAlertMinutes
+                } else {
+                    settings.stopwatchAlertMinutes
+                }
+                currentSettings = settings.copy(stopwatchAlertMinutes = effectiveAlertMin)
                 if (!hasSeededNonWorkTimestamp) {
                     hasSeededNonWorkTimestamp = true
                     val nowMs = clock.currentTimeMs()
@@ -149,7 +168,7 @@ class TimerEngine(
                     val workSec = settings.workDurationMinutes * 60
                     val breakSec = settings.breakDurationMinutes * 60
                     val nextBreakEnabled = settings.breakEnabled
-                    val targetSec = settings.stopwatchAlertMinutes * 60
+                    val targetSec = effectiveAlertMin * 60
                     if (current.status == TimerRunStatus.IDLE) {
                         val isSw = settings.timingMode == SessionTimingMode.STOPWATCH
                         val effectivePhase = if (isSw || !nextBreakEnabled) TimerPhase.WORK else current.phase
@@ -161,7 +180,7 @@ class TimerEngine(
                         current.copy(
                             phase = effectivePhase,
                             timingMode = settings.timingMode,
-                            stopwatchAlertMinutes = settings.stopwatchAlertMinutes,
+                            stopwatchAlertMinutes = effectiveAlertMin,
                             stopwatchAlertFired = false,
                             workTitle = settings.workTitle,
                             breakTitle = settings.breakTitle,
@@ -178,10 +197,10 @@ class TimerEngine(
                         )
                     } else {
                         val keepFired = current.stopwatchAlertFired &&
-                            settings.stopwatchAlertMinutes > 0 &&
+                            effectiveAlertMin > 0 &&
                             current.elapsedActiveSec >= targetSec
                         current.copy(
-                            stopwatchAlertMinutes = settings.stopwatchAlertMinutes,
+                            stopwatchAlertMinutes = effectiveAlertMin,
                             stopwatchAlertFired = keepFired,
                             workTitle = settings.workTitle,
                             breakTitle = settings.breakTitle,
@@ -235,8 +254,13 @@ class TimerEngine(
     fun setStopwatchAlertMinutes(minutes: Int) {
         val clamped = minutes.coerceIn(0, 720)
         currentSettings = currentSettings.copy(stopwatchAlertMinutes = clamped)
+        pendingStopwatchAlertWrites++
         scope.launch {
-            settingsRepository.setStopwatchAlertMinutes(clamped)
+            try {
+                settingsRepository.setStopwatchAlertMinutes(clamped)
+            } finally {
+                pendingStopwatchAlertWrites = (pendingStopwatchAlertWrites - 1).coerceAtLeast(0)
+            }
         }
         _state.update { current ->
             val targetSec = clamped * 60
@@ -297,8 +321,10 @@ class TimerEngine(
             (snapshot.totalPhaseSec - elapsedSec).coerceAtLeast(0)
         }
 
+        val nowWall = clock.currentTimeMs()
+        currentPauseStartMillis = nowWall
         pausedSessionTitle = snapshot.activeTitle
-        markNonWorkSince(clock.currentTimeMs())
+        markNonWorkSince(nowWall)
 
         _state.update {
             it.copy(
@@ -307,6 +333,8 @@ class TimerEngine(
                 remainingSec = remaining,
             )
         }
+        val updatedSnapshot = _state.value
+        flushLiveCheckpoint(updatedSnapshot, elapsedSec, nowWall)
     }
 
     fun togglePlayPause() {
@@ -329,29 +357,7 @@ class TimerEngine(
         val snapshot = _state.value
         if (snapshot.status == TimerRunStatus.RUNNING || snapshot.status == TimerRunStatus.PAUSED) {
             val activeSec = computeActiveElapsedSec(snapshot)
-            if (activeSec >= MIN_LOGGABLE_SESSION_SEC) {
-                val planned = if (snapshot.isStopwatch) {
-                    (snapshot.stopwatchAlertMinutes * 60).takeIf { it > 0 } ?: activeSec
-                } else {
-                    snapshot.totalPhaseSec
-                }
-                val actual = if (snapshot.isStopwatch) activeSec else activeSec.coerceAtMost(snapshot.totalPhaseSec)
-                logSession(
-                    title = snapshot.activeTitle,
-                    description = snapshot.sessionDescription,
-                    tags = snapshot.sessionTags,
-                    phase = if (snapshot.isStopwatch) TimerPhase.WORK else snapshot.phase,
-                    purpose = if (snapshot.isStopwatch || snapshot.phase == TimerPhase.WORK) {
-                        snapshot.workPurpose
-                    } else {
-                        SessionPurpose.RESTFUL
-                    },
-                    plannedSec = planned,
-                    actualSec = actual,
-                    startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.COMPLETED,
-                )
-            }
+            finalizeActiveRun(snapshot, activeSec)
             pausedSessionTitle = null
             if (snapshot.status == TimerRunStatus.RUNNING || lastNonWorkSinceMs == 0L) {
                 markNonWorkSince(clock.currentTimeMs())
@@ -389,19 +395,7 @@ class TimerEngine(
 
         if (snapshot.status == TimerRunStatus.RUNNING || snapshot.status == TimerRunStatus.PAUSED) {
             val activeSec = computeActiveElapsedSec(snapshot)
-            if (activeSec >= MIN_LOGGABLE_SESSION_SEC) {
-                logSession(
-                    title = snapshot.activeTitle,
-                    description = snapshot.sessionDescription,
-                    tags = snapshot.sessionTags,
-                    phase = snapshot.phase,
-                    purpose = if (snapshot.phase == TimerPhase.WORK) snapshot.workPurpose else SessionPurpose.RESTFUL,
-                    plannedSec = snapshot.totalPhaseSec,
-                    actualSec = activeSec.coerceAtMost(snapshot.totalPhaseSec),
-                    startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.COMPLETED,
-                )
-            }
+            finalizeActiveRun(snapshot, activeSec)
             pausedSessionTitle = null
             if (snapshot.status == TimerRunStatus.RUNNING || lastNonWorkSinceMs == 0L) {
                 markNonWorkSince(clock.currentTimeMs())
@@ -493,7 +487,11 @@ class TimerEngine(
         if (deltaMinutes == 0) return
         val snapshot = _state.value
         if (snapshot.isStopwatch) {
-            setStopwatchAlertMinutes((snapshot.stopwatchAlertMinutes + deltaMinutes).coerceIn(0, 720))
+            if (snapshot.status == TimerRunStatus.RUNNING || snapshot.status == TimerRunStatus.PAUSED) {
+                adjustStopwatchElapsedMinutes(snapshot, deltaMinutes)
+            } else {
+                setStopwatchAlertMinutes((snapshot.stopwatchAlertMinutes + deltaMinutes).coerceIn(0, 720))
+            }
             return
         }
 
@@ -525,6 +523,10 @@ class TimerEngine(
                     )
                 }
 
+                currentSettings = currentSettings.copy(
+                    workDurationMinutes = nextWorkMin,
+                    breakDurationMinutes = nextBreakMin,
+                )
                 scope.launch {
                     settingsRepository.setIntervalConfiguration(
                         workMinutes = nextWorkMin,
@@ -548,6 +550,7 @@ class TimerEngine(
                         elapsedActiveSec = activeSec,
                     )
                 }
+                flushLiveCheckpoint(_state.value, activeSec, clock.currentTimeMs())
             }
             TimerRunStatus.PAUSED -> {
                 val adjusted = computeAdjustedActiveBounds(
@@ -561,6 +564,7 @@ class TimerEngine(
                         remainingSec = adjusted.remainingSec,
                     )
                 }
+                flushLiveCheckpoint(_state.value, snapshot.elapsedActiveSec, clock.currentTimeMs())
             }
             TimerRunStatus.AWAITING_NEXT -> {
                 if (deltaMinutes > 0) {
@@ -604,39 +608,42 @@ class TimerEngine(
         val snapshot = _state.value
         if (snapshot.status == TimerRunStatus.RUNNING || snapshot.status == TimerRunStatus.PAUSED) {
             val activeSec = computeActiveElapsedSec(snapshot)
-            if (activeSec >= MIN_LOGGABLE_SESSION_SEC) {
-                logSession(
-                    title = snapshot.activeTitle,
-                    description = snapshot.sessionDescription,
-                    tags = snapshot.sessionTags,
-                    phase = snapshot.phase,
-                    purpose = if (snapshot.phase == TimerPhase.WORK) snapshot.workPurpose else SessionPurpose.RESTFUL,
-                    plannedSec = snapshot.totalPhaseSec,
-                    actualSec = activeSec.coerceAtMost(snapshot.totalPhaseSec),
-                    startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.COMPLETED,
-                )
-            }
+            finalizeActiveRun(snapshot, activeSec)
             pausedSessionTitle = null
             if (snapshot.status == TimerRunStatus.RUNNING || lastNonWorkSinceMs == 0L) {
                 markNonWorkSince(clock.currentTimeMs())
             }
         }
 
-        val workSec = workMinutes.coerceIn(1, 180) * 60
-        val breakSec = breakMinutes.coerceIn(1, 90) * 60
+        val clampedWork = workMinutes.coerceIn(1, 180)
+        val clampedBreak = breakMinutes.coerceIn(1, 90)
+        val workSec = clampedWork * 60
+        val breakSec = clampedBreak * 60
         val useNewNotes = !preserveExistingNotesIfEmpty || description.isNotBlank() || tags.isNotEmpty()
         val finalDesc = if (useNewNotes) description else snapshot.sessionDescription
         val finalTags = if (useNewNotes) tags else snapshot.sessionTags
 
+        currentSettings = currentSettings.copy(
+            timingMode = SessionTimingMode.TIMER,
+            workDurationMinutes = clampedWork,
+            breakDurationMinutes = clampedBreak,
+            workTitle = workTitle,
+            breakTitle = breakTitle,
+            breakEnabled = breakEnabled,
+            workPurpose = workPurpose,
+            sessionDescription = finalDesc,
+            sessionTags = finalTags,
+        )
+
         scope.launch {
             settingsRepository.setIntervalConfiguration(
-                workMinutes = workMinutes,
-                breakMinutes = breakMinutes,
+                workMinutes = clampedWork,
+                breakMinutes = clampedBreak,
                 workTitle = workTitle,
                 breakTitle = breakTitle,
                 breakEnabled = breakEnabled,
                 workPurpose = workPurpose,
+                timingMode = SessionTimingMode.TIMER,
             )
             if (useNewNotes) {
                 settingsRepository.setSessionNotes(finalDesc, finalTags)
@@ -648,6 +655,8 @@ class TimerEngine(
             it.copy(
                 phase = TimerPhase.WORK,
                 status = TimerRunStatus.IDLE,
+                timingMode = SessionTimingMode.TIMER,
+                stopwatchAlertFired = false,
                 workTitle = workTitle,
                 breakTitle = breakTitle,
                 workPurpose = workPurpose,
@@ -686,29 +695,7 @@ class TimerEngine(
         val snapshot = _state.value
         if (snapshot.status == TimerRunStatus.RUNNING || snapshot.status == TimerRunStatus.PAUSED) {
             val activeSec = computeActiveElapsedSec(snapshot)
-            if (activeSec >= MIN_LOGGABLE_SESSION_SEC) {
-                val planned = if (snapshot.isStopwatch) {
-                    (snapshot.stopwatchAlertMinutes * 60).takeIf { it > 0 } ?: activeSec
-                } else {
-                    snapshot.totalPhaseSec
-                }
-                val actual = if (snapshot.isStopwatch) activeSec else activeSec.coerceAtMost(snapshot.totalPhaseSec)
-                logSession(
-                    title = snapshot.activeTitle,
-                    description = snapshot.sessionDescription,
-                    tags = snapshot.sessionTags,
-                    phase = if (snapshot.isStopwatch) TimerPhase.WORK else snapshot.phase,
-                    purpose = if (snapshot.isStopwatch || snapshot.phase == TimerPhase.WORK) {
-                        snapshot.workPurpose
-                    } else {
-                        SessionPurpose.RESTFUL
-                    },
-                    plannedSec = planned,
-                    actualSec = actual,
-                    startMillis = snapshot.sessionStartMillis,
-                    status = SessionStatus.COMPLETED,
-                )
-            }
+            finalizeActiveRun(snapshot, activeSec)
             pausedSessionTitle = null
         }
 
@@ -791,11 +778,17 @@ class TimerEngine(
 
         accumulatedActiveMsBeforeSegment = 0L
         segmentStartRealtimeMs = clock.elapsedRealtimeMs()
+        currentPauseIntervals.clear()
+        currentPauseStartMillis = 0L
+        lastCheckpointBucket = 0
+        val token = ++runTokenCounter
+        activeRunToken = token
 
         val isSw = _state.value.isStopwatch
+        val effectivePhase = if (isSw) TimerPhase.WORK else phase
         _state.update {
             it.copy(
-                phase = if (isSw) TimerPhase.WORK else phase,
+                phase = effectivePhase,
                 status = TimerRunStatus.RUNNING,
                 stopwatchAlertFired = false,
                 totalPhaseSec = totalSec,
@@ -804,17 +797,88 @@ class TimerEngine(
                 sessionStartMillis = startMs,
             )
         }
+        insertLiveSessionDraft(token = token, snapshot = _state.value, startMillis = startMs)
         launchTicker()
     }
 
     private fun resumeCurrentPhase() {
         tickerJob?.cancel()
+        val resumeMs = clock.currentTimeMs()
+        if (currentPauseStartMillis > 0L && resumeMs > currentPauseStartMillis) {
+            val pauseSec = ((resumeMs - currentPauseStartMillis) / 1000L).toInt()
+            if (pauseSec >= 1) {
+                currentPauseIntervals.add(
+                    SessionPauseInterval(
+                        startMillis = currentPauseStartMillis,
+                        endMillis = resumeMs,
+                        durationSec = pauseSec,
+                        kind = PauseIntervalKind.PAUSE,
+                    )
+                )
+            }
+        }
+        currentPauseStartMillis = 0L
+
         val pauseNote = pausedSessionTitle?.let { settingsRepository.pausedIdleDescription(it) } ?: ""
-        flushIdleIfNeeded(clock.currentTimeMs(), description = pauseNote)
+        flushIdleIfNeeded(resumeMs, description = pauseNote)
         pausedSessionTitle = null
         segmentStartRealtimeMs = clock.elapsedRealtimeMs()
         _state.update { it.copy(status = TimerRunStatus.RUNNING) }
+        flushLiveCheckpoint(_state.value, computeActiveElapsedSec(_state.value), resumeMs)
         launchTicker()
+    }
+
+    private fun adjustStopwatchElapsedMinutes(snapshot: TimerState, deltaMinutes: Int) {
+        val nowElapsed = clock.elapsedRealtimeMs()
+        val currentTotalMs = if (snapshot.status == TimerRunStatus.RUNNING) {
+            accumulatedActiveMsBeforeSegment + (nowElapsed - segmentStartRealtimeMs).coerceAtLeast(0L)
+        } else {
+            accumulatedActiveMsBeforeSegment
+        }
+        val deltaMs = deltaMinutes * 60_000L
+        val newTotalMs = (currentTotalMs + deltaMs).coerceAtLeast(0L)
+        val deductedMs = (currentTotalMs - newTotalMs).coerceAtLeast(0L)
+        val nowWall = clock.currentTimeMs()
+
+        accumulatedActiveMsBeforeSegment = newTotalMs
+        if (snapshot.status == TimerRunStatus.RUNNING) {
+            segmentStartRealtimeMs = nowElapsed
+        }
+
+        if (deductedMs >= 1_000L) {
+            val deductedSec = (deductedMs / 1000L).toInt()
+            val startDeductMs = (nowWall - deductedMs).coerceAtLeast(snapshot.sessionStartMillis.coerceAtLeast(0L))
+            currentPauseIntervals.add(
+                SessionPauseInterval(
+                    startMillis = startDeductMs,
+                    endMillis = nowWall,
+                    durationSec = deductedSec,
+                    kind = PauseIntervalKind.DEDUCTED,
+                )
+            )
+        }
+
+        val newActiveSec = (newTotalMs / 1000L).toInt().coerceAtLeast(0)
+        val targetSec = snapshot.stopwatchAlertMinutes * 60
+        val crossedTargetNow = targetSec > 0 && !snapshot.stopwatchAlertFired && newActiveSec >= targetSec
+        val nextFired = if (targetSec > 0) {
+            (snapshot.stopwatchAlertFired || crossedTargetNow) && newActiveSec >= targetSec
+        } else {
+            false
+        }
+        lastCheckpointBucket = newActiveSec / CHECKPOINT_INTERVAL_SEC
+
+        _state.update {
+            it.copy(
+                elapsedActiveSec = newActiveSec,
+                remainingSec = 0,
+                stopwatchAlertFired = nextFired,
+            )
+        }
+        flushLiveCheckpoint(_state.value, newActiveSec, nowWall)
+        if (crossedTargetNow && snapshot.status == TimerRunStatus.RUNNING) {
+            soundAlertManager.startCrescendo(currentSettings, manualDismiss = false)
+        }
     }
 
     private fun launchTicker() {
@@ -825,6 +889,8 @@ class TimerEngine(
                 if (snapshot.status != TimerRunStatus.RUNNING) break
 
                 val activeSec = computeActiveElapsedSec(snapshot)
+                val bucket = activeSec / CHECKPOINT_INTERVAL_SEC
+                val shouldCheckpoint = bucket > lastCheckpointBucket
                 if (snapshot.isStopwatch) {
                     val targetSec = snapshot.stopwatchAlertMinutes * 60
                     val hitTargetNow = targetSec > 0 && !snapshot.stopwatchAlertFired && activeSec >= targetSec
@@ -845,18 +911,28 @@ class TimerEngine(
                             )
                         }
                     }
+                    if (shouldCheckpoint) {
+                        lastCheckpointBucket = bucket
+                        flushLiveCheckpoint(_state.value, activeSec, clock.currentTimeMs())
+                    }
                 } else {
                     val remaining = (snapshot.totalPhaseSec - activeSec).coerceAtLeast(0)
 
                     if (remaining <= 0) {
                         onPhaseCompleted(snapshot)
                         break
-                    } else if (remaining != snapshot.remainingSec) {
-                        _state.update {
-                            it.copy(
-                                remainingSec = remaining,
-                                elapsedActiveSec = activeSec,
-                            )
+                    } else {
+                        if (remaining != snapshot.remainingSec) {
+                            _state.update {
+                                it.copy(
+                                    remainingSec = remaining,
+                                    elapsedActiveSec = activeSec,
+                                )
+                            }
+                        }
+                        if (shouldCheckpoint) {
+                            lastCheckpointBucket = bucket
+                            flushLiveCheckpoint(_state.value, activeSec, clock.currentTimeMs())
                         }
                     }
                 }
@@ -870,16 +946,11 @@ class TimerEngine(
         accumulatedActiveMsBeforeSegment = 0L
 
         val completedAtMs = clock.currentTimeMs()
-        logSession(
-            title = snapshot.activeTitle,
-            description = snapshot.sessionDescription,
-            tags = snapshot.sessionTags,
-            phase = snapshot.phase,
-            purpose = if (snapshot.phase == TimerPhase.WORK) snapshot.workPurpose else SessionPurpose.RESTFUL,
-            plannedSec = snapshot.totalPhaseSec,
-            actualSec = snapshot.totalPhaseSec,
-            startMillis = snapshot.sessionStartMillis,
-            status = SessionStatus.COMPLETED,
+        finalizeActiveRun(
+            snapshot = snapshot,
+            activeSec = snapshot.totalPhaseSec,
+            endMillis = completedAtMs,
+            forceKeep = true,
         )
         pausedSessionTitle = null
         markNonWorkSince(completedAtMs)
@@ -997,39 +1068,155 @@ class TimerEngine(
         return (totalMs / 1000L).toInt().coerceAtLeast(0)
     }
 
-    private fun logSession(
-        title: String,
-        description: String,
-        tags: List<String>,
-        phase: TimerPhase,
-        purpose: SessionPurpose = SessionPurpose.PRODUCTIVE,
-        plannedSec: Int,
-        actualSec: Int,
-        startMillis: Long,
-        status: SessionStatus,
-    ) {
-        if (actualSec < MIN_LOGGABLE_SESSION_SEC) return
-        val now = clock.currentTimeMs()
-        val safeStart = if (startMillis > 0L) startMillis else now - actualSec * 1000L
-        val plannedEndMillis = safeStart + plannedSec.coerceAtLeast(0) * 1000L
-        val isWork = phase == TimerPhase.WORK
+    private fun insertLiveSessionDraft(token: Long, snapshot: TimerState, startMillis: Long) {
+        val isWork = snapshot.isStopwatch || snapshot.phase == TimerPhase.WORK
+        val plannedSec = if (snapshot.isStopwatch) {
+            snapshot.stopwatchAlertMinutes * 60
+        } else {
+            snapshot.totalPhaseSec
+        }
+        val draft = SessionHistoryEntity(
+            title = snapshot.activeTitle,
+            description = if (isWork) snapshot.sessionDescription.trim() else "",
+            tags = if (isWork) snapshot.sessionTags else emptyList(),
+            type = if (isWork) IntervalType.WORK else IntervalType.BREAK,
+            purpose = if (isWork) snapshot.workPurpose else SessionPurpose.RESTFUL,
+            plannedDurationSec = plannedSec,
+            actualDurationSec = 0,
+            startTimeMillis = startMillis,
+            endTimeMillis = startMillis,
+            status = SessionStatus.IN_PROGRESS,
+            plannedEndTimeMillis = startMillis + plannedSec.coerceAtLeast(0) * 1000L,
+            pauseIntervals = emptyList(),
+        )
         scope.launch {
-            focusRepository.logSession(
-                SessionHistoryEntity(
-                    title = title,
-                    // Break entries never copy work description or tags so tag stats reflect pure focus work
-                    description = if (isWork) description.trim() else "",
-                    tags = if (isWork) tags else emptyList(),
-                    type = if (isWork) IntervalType.WORK else IntervalType.BREAK,
-                    purpose = if (isWork) purpose else SessionPurpose.RESTFUL,
-                    plannedDurationSec = plannedSec,
+            activeSessionLock.withLock {
+                val id = focusRepository.logSession(draft)
+                if (id > 0L) {
+                    liveDbRows[token] = id
+                }
+            }
+        }
+    }
+
+    private fun flushLiveCheckpoint(snapshot: TimerState, activeSec: Int, nowMillis: Long) {
+        val token = activeRunToken
+        if (token <= 0L) return
+        val plannedSec = if (snapshot.isStopwatch) {
+            (snapshot.stopwatchAlertMinutes * 60).takeIf { it > 0 } ?: activeSec
+        } else {
+            snapshot.totalPhaseSec
+        }
+        val actualSec = if (snapshot.isStopwatch) activeSec else activeSec.coerceAtMost(snapshot.totalPhaseSec)
+        val safeStart = if (snapshot.sessionStartMillis > 0L) snapshot.sessionStartMillis else nowMillis - actualSec * 1000L
+        val plannedEndMillis = safeStart + plannedSec.coerceAtLeast(0) * 1000L
+        val pausesSnapshot = currentPauseIntervals.toList()
+        scope.launch {
+            activeSessionLock.withLock {
+                val rowId = liveDbRows[token] ?: return@withLock
+                focusRepository.updateLiveSessionCheckpoint(
+                    id = rowId,
                     actualDurationSec = actualSec,
-                    startTimeMillis = safeStart,
-                    endTimeMillis = now,
-                    status = status,
+                    endTimeMillis = nowMillis,
+                    plannedDurationSec = plannedSec,
                     plannedEndTimeMillis = plannedEndMillis,
+                    pauseIntervals = pausesSnapshot,
+                    status = SessionStatus.IN_PROGRESS,
                 )
-            )
+            }
+        }
+    }
+
+    private fun finalizeActiveRun(
+        snapshot: TimerState,
+        activeSec: Int,
+        endMillis: Long = clock.currentTimeMs(),
+        forceKeep: Boolean = false,
+    ) {
+        val token = activeRunToken
+        activeRunToken = 0L
+        lastCheckpointBucket = 0
+
+        if (currentPauseStartMillis > 0L && endMillis > currentPauseStartMillis) {
+            val pauseSec = ((endMillis - currentPauseStartMillis) / 1000L).toInt()
+            if (pauseSec >= 1) {
+                currentPauseIntervals.add(
+                    SessionPauseInterval(
+                        startMillis = currentPauseStartMillis,
+                        endMillis = endMillis,
+                        durationSec = pauseSec,
+                        kind = PauseIntervalKind.PAUSE,
+                    )
+                )
+            }
+        }
+        currentPauseStartMillis = 0L
+        val pausesSnapshot = currentPauseIntervals.toList()
+        currentPauseIntervals.clear()
+
+        val shouldKeep = forceKeep || activeSec >= MIN_LOGGABLE_SESSION_SEC
+        val isWork = snapshot.isStopwatch || snapshot.phase == TimerPhase.WORK
+        val plannedSec = if (snapshot.isStopwatch) {
+            (snapshot.stopwatchAlertMinutes * 60).takeIf { it > 0 } ?: activeSec
+        } else {
+            snapshot.totalPhaseSec
+        }
+        val actualSec = if (snapshot.isStopwatch) activeSec else activeSec.coerceAtMost(snapshot.totalPhaseSec)
+        val safeStart = if (snapshot.sessionStartMillis > 0L) snapshot.sessionStartMillis else endMillis - actualSec * 1000L
+        val plannedEndMillis = safeStart + plannedSec.coerceAtLeast(0) * 1000L
+
+        scope.launch {
+            activeSessionLock.withLock {
+                val rowId = if (token > 0L) liveDbRows.remove(token) else null
+                if (!shouldKeep) {
+                    if (rowId != null) {
+                        focusRepository.deleteDraftSessionHard(rowId)
+                    }
+                    return@withLock
+                }
+                if (rowId != null) {
+                    focusRepository.updateLiveSessionCheckpoint(
+                        id = rowId,
+                        actualDurationSec = actualSec,
+                        endTimeMillis = endMillis,
+                        plannedDurationSec = plannedSec,
+                        plannedEndTimeMillis = plannedEndMillis,
+                        pauseIntervals = pausesSnapshot,
+                        status = SessionStatus.COMPLETED,
+                    )
+                } else {
+                    focusRepository.logSession(
+                        SessionHistoryEntity(
+                            title = snapshot.activeTitle,
+                            description = if (isWork) snapshot.sessionDescription.trim() else "",
+                            tags = if (isWork) snapshot.sessionTags else emptyList(),
+                            type = if (isWork) IntervalType.WORK else IntervalType.BREAK,
+                            purpose = if (isWork) snapshot.workPurpose else SessionPurpose.RESTFUL,
+                            plannedDurationSec = plannedSec,
+                            actualDurationSec = actualSec,
+                            startTimeMillis = safeStart,
+                            endTimeMillis = endMillis,
+                            status = SessionStatus.COMPLETED,
+                            plannedEndTimeMillis = plannedEndMillis,
+                            pauseIntervals = pausesSnapshot,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun recoverOrphanedInProgressSessions() {
+        activeSessionLock.withLock {
+            if (activeRunToken != 0L) return@withLock
+            val orphans = focusRepository.getInProgressSessionsOnce()
+            orphans.forEach { orphan ->
+                if (orphan.actualDurationSec >= MIN_RECOVERABLE_CHECKPOINT_SEC) {
+                    focusRepository.markSessionInterrupted(orphan.id)
+                } else {
+                    focusRepository.deleteDraftSessionHard(orphan.id)
+                }
+            }
         }
     }
 
@@ -1040,6 +1227,8 @@ class TimerEngine(
 
     companion object {
         const val MIN_LOGGABLE_SESSION_SEC = 60
+        const val MIN_RECOVERABLE_CHECKPOINT_SEC = 10
+        const val CHECKPOINT_INTERVAL_SEC = 10
         const val MIN_PASSIVE_BREAK_MS = 60_000L
 
         fun computeAdjustedIdleMinutes(

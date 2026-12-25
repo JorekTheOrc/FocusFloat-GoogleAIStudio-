@@ -85,6 +85,7 @@ object DailyFocusGoalHelper {
             .filter {
                 it.type == IntervalType.WORK &&
                     it.purpose == SessionPurpose.PRODUCTIVE &&
+                    it.status != SessionStatus.IN_PROGRESS &&
                     it.startTimeMillis >= todayStart &&
                     it.startTimeMillis < tomorrowStart
             }

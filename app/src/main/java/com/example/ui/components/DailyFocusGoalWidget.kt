@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -31,7 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -56,9 +65,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -910,3 +921,184 @@ fun formatGoalDuration(
         }
     }
 }
+
+@Composable
+fun DailyGoalCandidateCarousel(
+    candidates: List<DailyGoalTaskCandidate>,
+    selectedGoalItems: List<DailyGoalItemEntity>,
+    titleColorMap: Map<String, Long>,
+    onToggleCandidate: (DailyGoalTaskCandidate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedKeys = remember(selectedGoalItems) {
+        selectedGoalItems.map { it.normalizedTitle.ifBlank { TitleColorHelper.normalizeTitleKey(it.displayTitle) } }.toSet()
+    }
+    var rawIndex by rememberSaveable { mutableIntStateOf(0) }
+    var slideDirection by remember { mutableIntStateOf(1) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("daily_goal_candidate_carousel"),
+    ) {
+        if (candidates.isEmpty()) {
+            Text(
+                text = stringResource(R.string.goal_carousel_empty_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        } else {
+            val size = candidates.size
+            val safeIndex = ((rawIndex % size) + size) % size
+            val prevCd = stringResource(R.string.cd_goal_carousel_prev)
+            val nextCd = stringResource(R.string.cd_goal_carousel_next)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        slideDirection = -1
+                        rawIndex = (safeIndex - 1 + size) % size
+                    },
+                    enabled = size > 1,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("goal_carousel_prev")
+                        .semantics { contentDescription = prevCd },
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = null,
+                        tint = if (size > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = safeIndex,
+                    transitionSpec = {
+                        val offsetFactor = if (slideDirection >= 0) 1 else -1
+                        (slideInHorizontally(tween(180)) { width -> offsetFactor * width / 4 } + fadeIn(tween(180)))
+                            .togetherWith(
+                                slideOutHorizontally(tween(180)) { width -> -offsetFactor * width / 4 } + fadeOut(tween(140))
+                            )
+                    },
+                    label = "goalCarouselCandidate",
+                    modifier = Modifier.weight(1f),
+                ) { index ->
+                    val candidate = candidates[index.coerceIn(0, candidates.lastIndex)]
+                    val isAdded = candidate.normalizedTitle in selectedKeys
+                    val dotColor = Color(
+                        candidate.colorArgb
+                            ?: titleColorMap[candidate.normalizedTitle]
+                            ?: TitleColorHelper.pickColorForNewTitle(candidate.displayTitle, emptySet()),
+                    )
+                    val accent = if (isAdded) BreakEmerald else WorkIndigo
+                    val durationText = formatGoalDuration(candidate.suggestedMinutes * 60, showSeconds = false)
+                    val statusHint = if (isAdded) {
+                        stringResource(R.string.goal_carousel_added_hint)
+                    } else {
+                        stringResource(R.string.goal_carousel_tap_to_add)
+                    }
+
+                    Surface(
+                        onClick = { onToggleCandidate(candidate) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isAdded) {
+                            BreakEmerald.copy(alpha = 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+                        },
+                        border = BorderStroke(
+                            width = if (isAdded) 1.dp else 0.7.dp,
+                            color = if (isAdded) BreakEmerald.copy(alpha = 0.52f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("goal_carousel_item"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = candidate.displayTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Text(
+                                        text = durationText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = MonoFontFamily,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Text(
+                                    text = "$statusHint • ${index + 1}/$size",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isAdded) BreakEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isAdded) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline,
+                                contentDescription = statusHint,
+                                tint = accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        slideDirection = 1
+                        rawIndex = (safeIndex + 1) % size
+                    },
+                    enabled = size > 1,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("goal_carousel_next")
+                        .semantics { contentDescription = nextCd },
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = if (size > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+

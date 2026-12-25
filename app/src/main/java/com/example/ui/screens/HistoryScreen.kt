@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -110,6 +112,8 @@ import com.example.data.backup.BackupPayload
 import com.example.data.backup.ImportMode
 import com.example.data.model.IntervalType
 import com.example.data.model.PastWorkTemplate
+import com.example.data.model.PauseIntervalKind
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.TitleColorHelper
@@ -224,12 +228,17 @@ fun computeDailyWeeklyFocusSummary(
         set(Calendar.MILLISECOND, 0)
     }
     val todayStart = cal.timeInMillis
-    val weekStartCal = Calendar.getInstance().apply {
+    val dayStarts = LongArray(8)
+    val cursorCal = Calendar.getInstance().apply {
         timeInMillis = todayStart
         add(Calendar.DAY_OF_YEAR, -6)
     }
-    val weekStart = weekStartCal.timeInMillis
-    val dayMs = 24L * 60L * 60L * 1000L
+    for (i in 0..7) {
+        dayStarts[i] = cursorCal.timeInMillis
+        cursorCal.add(Calendar.DAY_OF_YEAR, 1)
+    }
+    val weekStart = dayStarts[0]
+    val tomorrowStart = dayStarts[7]
 
     var todayWorkSec = 0
     var todayBreakSec = 0
@@ -242,20 +251,27 @@ fun computeDailyWeeklyFocusSummary(
     val dayBuckets = IntArray(7)
 
     sessions.forEach { session ->
-        val inToday = session.startTimeMillis >= todayStart
-        val inWeek = session.startTimeMillis >= weekStart
+        val ts = session.startTimeMillis
+        val inToday = ts in todayStart until tomorrowStart
+        val inWeek = ts in weekStart until tomorrowStart
         when (session.type) {
             IntervalType.WORK -> {
                 if (inToday) {
                     todayWorkSec += session.actualDurationSec
-                    todayCompleted++
+                    if (session.status != SessionStatus.IN_PROGRESS) {
+                        todayCompleted++
+                    }
                 }
                 if (inWeek) {
                     weekWorkSec += session.actualDurationSec
-                    weekCompleted++
-                    val bucketIndex = ((session.startTimeMillis - weekStart) / dayMs).toInt()
-                    if (bucketIndex in 0..6) {
-                        dayBuckets[bucketIndex] += session.actualDurationSec
+                    if (session.status != SessionStatus.IN_PROGRESS) {
+                        weekCompleted++
+                    }
+                    for (bucketIndex in 0..6) {
+                        if (ts >= dayStarts[bucketIndex] && ts < dayStarts[bucketIndex + 1]) {
+                            dayBuckets[bucketIndex] += session.actualDurationSec
+                            break
+                        }
                     }
                 }
             }
@@ -295,7 +311,7 @@ fun computeDailyWeeklyFocusSummary(
     val dayFormat = SimpleDateFormat("EE", locale)
     val bars = (0..6).map { offset ->
         val dayCal = Calendar.getInstance().apply {
-            timeInMillis = weekStart + offset * dayMs
+            timeInMillis = dayStarts[offset]
         }
         val rawLabel = dayFormat.format(dayCal.time).replace(".", "")
         DayFocusBar(
@@ -1663,7 +1679,16 @@ private fun SessionHistoryRow(
         IntervalType.BREAK -> BreakEmerald
         IntervalType.IDLE -> IdleAmber
     }
-    val statusColor = if (isIdle) IdleAmber else BreakEmerald
+    val statusColor = when (session.status) {
+        SessionStatus.IN_PROGRESS -> MaterialTheme.colorScheme.primary
+        SessionStatus.INTERRUPTED -> IdleAmber
+        SessionStatus.COMPLETED -> if (isIdle) IdleAmber else BreakEmerald
+    }
+    val statusLabel = when (session.status) {
+        SessionStatus.IN_PROGRESS -> stringResource(R.string.status_in_progress)
+        SessionStatus.INTERRUPTED -> stringResource(R.string.status_interrupted)
+        SessionStatus.COMPLETED -> stringResource(R.string.status_completed)
+    }
     val plannedEndMillis = session.resolvedPlannedEndTimeMillis()
 
     val dateTimeParts = remember(session.startTimeMillis, session.endTimeMillis, plannedEndMillis) {
@@ -1700,6 +1725,7 @@ private fun SessionHistoryRow(
     }
     val cardBorderColor = when {
         isSelectionMode && isSelected -> MaterialTheme.colorScheme.primary
+        session.status == SessionStatus.IN_PROGRESS -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
         isWork -> accentColor.copy(alpha = 0.45f)
         isIdle -> IdleAmber.copy(alpha = 0.35f)
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
@@ -1863,24 +1889,57 @@ private fun SessionHistoryRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val completedLabel = stringResource(R.string.status_completed)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = statusColor.copy(alpha = 0.16f),
-                        modifier = Modifier.longPressTextPreview(
-                            title = completedLabel,
-                            body = "${session.title} — $completedLabel\n$dateTimeText",
-                            accentColor = statusColor,
-                            enabled = !isSelectionMode,
-                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
-                        ),
+                        modifier = Modifier
+                            .testTag("history_status_badge_${session.id}")
+                            .longPressTextPreview(
+                                title = statusLabel,
+                                body = "${session.title} — $statusLabel\n$dateTimeText",
+                                accentColor = statusColor,
+                                enabled = !isSelectionMode,
+                                onClick = if (isSelectionMode) onToggleSelect else onEdit,
+                            ),
                     ) {
-                        Text(
-                            text = completedLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = statusColor,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
+                        ) {
+                            if (session.status == SessionStatus.IN_PROGRESS) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                            }
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = statusColor,
+                            )
+                        }
+                    }
+                    if (session.pauseIntervals.isNotEmpty()) {
+                        val totalPauseSec = session.pauseIntervals.sumOf { it.durationSec.coerceAtLeast(0) }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = IdleAmber.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.history_pause_count_badge,
+                                    session.pauseIntervals.size,
+                                    formatPauseDuration(totalPauseSec),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IdleAmber,
+                                fontFamily = MonoFontFamily,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -2625,6 +2684,13 @@ private fun EditHistorySessionDialog(
                         onRenameTagEverywhere = onRenameTagEverywhere,
                     )
                 }
+
+                if (!isCreating && session != null) {
+                    SessionPauseBreakdownCard(
+                        intervals = session.pauseIntervals,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         },
         confirmButton = {
@@ -2667,7 +2733,7 @@ private fun EditHistorySessionDialog(
                             title = cleanedTitle,
                             type = type,
                             purpose = resolvedPurpose,
-                            status = SessionStatus.COMPLETED,
+                            status = baseEntity.status,
                             startTimeMillis = valid.startMillis,
                             endTimeMillis = valid.endMillis,
                             plannedEndTimeMillis = plannedEndMillis,
@@ -2793,3 +2859,155 @@ private fun formatDurationCompact(totalSeconds: Int): String {
         else -> "${secs}s"
     }
 }
+
+private fun formatPauseDuration(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    val hours = safe / 3600
+    val mins = (safe % 3600) / 60
+    val secs = safe % 60
+    return when {
+        hours > 0 -> String.format(Locale.getDefault(), "%d:%02d:%02d", hours, mins, secs)
+        mins > 0 && secs > 0 -> "${mins}m ${secs}s"
+        mins > 0 -> "${mins}m"
+        else -> "${secs}s"
+    }
+}
+
+@Composable
+private fun SessionPauseBreakdownCard(
+    intervals: List<SessionPauseInterval>,
+    modifier: Modifier = Modifier,
+) {
+    val totalSec = remember(intervals) { intervals.sumOf { it.durationSec.coerceAtLeast(0) } }
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (intervals.isNotEmpty()) {
+                IdleAmber.copy(alpha = 0.42f)
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+            },
+        ),
+        modifier = modifier.testTag("session_pause_breakdown_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PauseCircleOutline,
+                        contentDescription = null,
+                        tint = if (intervals.isNotEmpty()) IdleAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.history_pause_breakdown_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (intervals.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = IdleAmber.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.history_pause_count_badge,
+                                intervals.size,
+                                formatPauseDuration(totalSec),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IdleAmber,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            if (intervals.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.history_pause_breakdown_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                intervals.sortedBy { it.startMillis }.forEachIndexed { idx, interval ->
+                    val isDeducted = interval.kind == PauseIntervalKind.DEDUCTED
+                    val itemColor = if (isDeducted) AlertCoral else IdleAmber
+                    val kindLabel = if (isDeducted) {
+                        stringResource(R.string.history_pause_kind_deducted)
+                    } else {
+                        stringResource(R.string.history_pause_kind_pause)
+                    }
+                    val startLabel = timeFmt.format(Date(interval.startMillis))
+                    val endLabel = timeFmt.format(Date(interval.endMillis))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pause_interval_row_$idx"),
+                    ) {
+                        Icon(
+                            imageVector = if (isDeducted) {
+                                Icons.Rounded.RemoveCircleOutline
+                            } else {
+                                Icons.Rounded.PauseCircleOutline
+                            },
+                            contentDescription = kindLabel,
+                            tint = itemColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$startLabel – $endLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = MonoFontFamily,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = kindLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = itemColor,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = itemColor.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = formatPauseDuration(interval.durationSec),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = itemColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

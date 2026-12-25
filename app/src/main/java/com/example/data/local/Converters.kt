@@ -2,7 +2,9 @@ package com.example.data.local
 
 import androidx.room.TypeConverter
 import com.example.data.model.IntervalType
+import com.example.data.model.PauseIntervalKind
 import com.example.data.model.ScheduleRepeatType
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.SessionTimingMode
@@ -84,4 +86,46 @@ class Converters {
 
     @TypeConverter
     fun toTagList(raw: String): List<String> = TagCodec.decode(raw)
+
+    @TypeConverter
+    fun fromPauseIntervals(intervals: List<SessionPauseInterval>): String =
+        PauseIntervalCodec.encode(intervals)
+
+    @TypeConverter
+    fun toPauseIntervals(raw: String?): List<SessionPauseInterval> =
+        PauseIntervalCodec.decode(raw)
+}
+
+object PauseIntervalCodec {
+    fun encode(intervals: List<SessionPauseInterval>): String {
+        if (intervals.isEmpty()) return ""
+        return intervals
+            .filter { it.durationSec > 0 }
+            .sortedBy { it.startMillis }
+            .joinToString(separator = ";") { item ->
+                "${item.startMillis},${item.endMillis},${item.durationSec},${item.kind.name}"
+            }
+    }
+
+    fun decode(raw: String?): List<SessionPauseInterval> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(';')
+            .mapNotNull { entry ->
+                val parts = entry.split(',')
+                if (parts.size < 3) return@mapNotNull null
+                val start = parts[0].toLongOrNull() ?: return@mapNotNull null
+                val end = parts[1].toLongOrNull() ?: return@mapNotNull null
+                val duration = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                val kind = parts.getOrNull(3)?.let { kindName ->
+                    runCatching { PauseIntervalKind.valueOf(kindName) }.getOrDefault(PauseIntervalKind.PAUSE)
+                } ?: PauseIntervalKind.PAUSE
+                SessionPauseInterval(
+                    startMillis = start,
+                    endMillis = end,
+                    durationSec = duration,
+                    kind = kind,
+                )
+            }
+            .sortedBy { it.startMillis }
+    }
 }

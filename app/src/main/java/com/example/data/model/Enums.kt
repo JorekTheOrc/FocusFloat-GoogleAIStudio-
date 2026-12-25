@@ -7,9 +7,22 @@ enum class IntervalType {
 }
 
 enum class SessionStatus {
+    IN_PROGRESS,
     COMPLETED,
     INTERRUPTED,
 }
+
+enum class PauseIntervalKind {
+    PAUSE,
+    DEDUCTED,
+}
+
+data class SessionPauseInterval(
+    val startMillis: Long,
+    val endMillis: Long,
+    val durationSec: Int,
+    val kind: PauseIntervalKind = PauseIntervalKind.PAUSE,
+)
 
 enum class SessionPurpose {
     PRODUCTIVE,

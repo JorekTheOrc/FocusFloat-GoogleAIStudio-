@@ -137,6 +137,7 @@ import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
 import com.example.ui.components.formatDurationHm
+import com.example.ui.components.DailyGoalCandidateCarousel
 import com.example.ui.components.formatGoalDuration
 import com.example.ui.components.longPressTextPreview
 import com.example.ui.components.parseDurationMinutes
@@ -428,6 +429,32 @@ fun MainTimerScreen(
                 }
             }
 
+            // Always-visible Suggested Daily Goals Carousel directly above the Daily Focus Goal progress card
+            DailyGoalCandidateCarousel(
+                candidates = productiveCandidates,
+                selectedGoalItems = dailyGoalItems,
+                titleColorMap = titleColorMap,
+                onToggleCandidate = { candidate ->
+                    val existing = dailyGoalItems.firstOrNull {
+                        it.normalizedTitle.ifBlank { TitleColorHelper.normalizeTitleKey(it.displayTitle) } == candidate.normalizedTitle
+                    }
+                    val nextPlan = if (existing != null) {
+                        dailyGoalItems.filterNot { it.id == existing.id && it.normalizedTitle == existing.normalizedTitle }
+                    } else {
+                        dailyGoalItems + DailyGoalItemEntity(
+                            normalizedTitle = candidate.normalizedTitle,
+                            displayTitle = candidate.displayTitle,
+                            targetMinutes = candidate.suggestedMinutes,
+                            presetId = candidate.presetId,
+                            sortOrder = dailyGoalItems.size,
+                            createdAt = System.currentTimeMillis(),
+                        )
+                    }
+                    onSaveDailyGoalPlan(nextPlan)
+                },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+
             // Compact Daily Focus Goal Tracker Card
             DailyFocusGoalCard(
                 progress = dailyGoalProgress,
@@ -585,6 +612,7 @@ fun MainTimerScreen(
             QuickTimeAdjustRow(
                 timerStatus = timerState.status,
                 isStopwatch = timerState.isStopwatch,
+                elapsedActiveSec = timerState.elapsedActiveSec,
                 stopwatchAlertMinutes = timerState.stopwatchAlertMinutes,
                 accentColor = accentColor,
                 onAdjustMinutes = onAdjustMinutes,
@@ -1741,6 +1769,7 @@ private fun UnifiedSessionEditorDialog(
 private fun QuickTimeAdjustRow(
     timerStatus: TimerRunStatus,
     isStopwatch: Boolean = false,
+    elapsedActiveSec: Int = 0,
     stopwatchAlertMinutes: Int = 30,
     accentColor: Color,
     onAdjustMinutes: (Int) -> Unit,
@@ -1751,61 +1780,84 @@ private fun QuickTimeAdjustRow(
         1 to R.string.cd_adjust_plus_1,
         5 to R.string.cd_adjust_plus_5,
     )
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 360.dp)
-            .testTag("quick_time_adjust_row"),
+            .widthIn(max = 360.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(6.dp),
+        if (isStopwatch) {
+            val hintText = if (timerStatus == TimerRunStatus.RUNNING || timerStatus == TimerRunStatus.PAUSED) {
+                stringResource(R.string.stopwatch_adjust_elapsed_hint)
+            } else {
+                stringResource(R.string.stopwatch_adjust_target_hint)
+            }
+            Text(
+                text = hintText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("stopwatch_adjust_hint"),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("quick_time_adjust_row"),
         ) {
-            options.forEach { (delta, cdRes) ->
-                val enabled = when {
-                    isStopwatch && delta < 0 -> stopwatchAlertMinutes > 0
-                    timerStatus == TimerRunStatus.AWAITING_NEXT && delta < 0 -> false
-                    else -> true
-                }
-                val absMinLabel = stringResource(R.string.minutes_compact, kotlin.math.abs(delta))
-                val text = if (delta > 0) "+$absMinLabel" else "-$absMinLabel"
-                val cd = stringResource(cdRes)
-                val isPositive = delta > 0
-                val containerColor = when {
-                    !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                    isPositive -> accentColor.copy(alpha = 0.16f)
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                val contentColor = when {
-                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                    isPositive -> accentColor
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(6.dp),
+            ) {
+                options.forEach { (delta, cdRes) ->
+                    val enabled = when {
+                        isStopwatch && timerStatus != TimerRunStatus.IDLE && delta < 0 -> elapsedActiveSec > 0
+                        isStopwatch && timerStatus == TimerRunStatus.IDLE && delta < 0 -> stopwatchAlertMinutes > 0
+                        timerStatus == TimerRunStatus.AWAITING_NEXT && delta < 0 -> false
+                        else -> true
+                    }
+                    val absMinLabel = stringResource(R.string.minutes_compact, kotlin.math.abs(delta))
+                    val text = if (delta > 0) "+$absMinLabel" else "-$absMinLabel"
+                    val cd = stringResource(cdRes)
+                    val isPositive = delta > 0
+                    val containerColor = when {
+                        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        isPositive -> accentColor.copy(alpha = 0.16f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val contentColor = when {
+                        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        isPositive -> accentColor
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
 
-                Surface(
-                    onClick = { onAdjustMinutes(delta) },
-                    enabled = enabled,
-                    shape = RoundedCornerShape(12.dp),
-                    color = containerColor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("adjust_time_$delta")
-                        .semantics { contentDescription = cd },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = text,
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor,
-                            maxLines = 1,
-                        )
+                    Surface(
+                        onClick = { onAdjustMinutes(delta) },
+                        enabled = enabled,
+                        shape = RoundedCornerShape(12.dp),
+                        color = containerColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("adjust_time_$delta")
+                            .semantics { contentDescription = cd },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = text,
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = contentColor,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

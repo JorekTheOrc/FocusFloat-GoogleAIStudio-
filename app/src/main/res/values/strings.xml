@@ -449,4 +449,19 @@
     <string name="header_action_import_json_desc">Import a previously saved JSON backup file (merge with or replace current data).</string>
     <string name="daily_goal_start_empty_hint">Tap items below to add today\'s goals anytime. Unselected items stay available for later.</string>
     <string name="daily_goal_clear_all_hint">No goals selected yet</string>
+
+    <!-- Live Checkpoint, Pause Breakdown, Stopwatch Adjust & Goal Carousel -->
+    <string name="status_in_progress">In progress</string>
+    <string name="history_pause_breakdown_title">Pauses &amp; distractions</string>
+    <string name="history_pause_breakdown_empty">No pauses or deducted time recorded for this session.</string>
+    <string name="history_pause_kind_pause">Pause</string>
+    <string name="history_pause_kind_deducted">Deducted time</string>
+    <string name="history_pause_count_badge">%1$d • %2$s</string>
+    <string name="stopwatch_adjust_elapsed_hint">Adjust elapsed time</string>
+    <string name="stopwatch_adjust_target_hint">Quick alert target adjust</string>
+    <string name="goal_carousel_empty_hint">Create a preset or run a session to pick daily goals here.</string>
+    <string name="goal_carousel_tap_to_add">Tap to add to today\'s goal</string>
+    <string name="goal_carousel_added_hint">In today\'s goal (tap to remove)</string>
+    <string name="cd_goal_carousel_prev">Previous suggested activity</string>
+    <string name="cd_goal_carousel_next">Next suggested activity</string>
 </resources>

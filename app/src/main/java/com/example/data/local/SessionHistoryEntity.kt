@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.data.model.IntervalType
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 
@@ -23,6 +24,7 @@ data class SessionHistoryEntity(
     val status: SessionStatus,
     val plannedEndTimeMillis: Long = 0L,
     val deletedAtMillis: Long? = null,
+    val pauseIntervals: List<SessionPauseInterval> = emptyList(),
 ) {
     fun resolvedPlannedEndTimeMillis(): Long {
         return if (plannedEndTimeMillis > 0L) {

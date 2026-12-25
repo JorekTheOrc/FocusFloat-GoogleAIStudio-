@@ -8,7 +8,9 @@ import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.PauseIntervalKind
 import com.example.data.model.ScheduleRepeatType
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.SessionTimingMode
@@ -130,6 +132,9 @@ object BackupCodec {
         val hasAnyKnownSection = parsed.containsKey("presets") ||
             parsed.containsKey("history") ||
             parsed.containsKey("tagHistory") ||
+            parsed.containsKey("titleColors") ||
+            parsed.containsKey("activitySchedules") ||
+            parsed.containsKey("dailyGoalItems") ||
             parsed.containsKey("scheduledSessions") ||
             parsed.containsKey("settings")
         if (!hasAnyKnownSection) {
@@ -244,8 +249,17 @@ object BackupCodec {
         sb.append("\"endTimeMillis\":").append(h.endTimeMillis).append(',')
         sb.append("\"plannedEndTimeMillis\":").append(h.resolvedPlannedEndTimeMillis()).append(',')
         sb.append("\"status\":").append(quote(h.status.name)).append(',')
-        sb.append("\"deletedAtMillis\":").append(h.deletedAtMillis?.toString() ?: "null")
-        sb.append("}")
+        sb.append("\"deletedAtMillis\":").append(h.deletedAtMillis?.toString() ?: "null").append(',')
+        sb.append("\"pauseIntervals\":[")
+        h.pauseIntervals.forEachIndexed { idx, p ->
+            if (idx > 0) sb.append(',')
+            sb.append("{\"startMillis\":").append(p.startMillis)
+                .append(",\"endMillis\":").append(p.endMillis)
+                .append(",\"durationSec\":").append(p.durationSec)
+                .append(",\"kind\":").append(quote(p.kind.name))
+                .append('}')
+        }
+        sb.append("]}")
     }
 
     private fun appendTagHistory(sb: StringBuilder, t: TagHistoryEntity) {
@@ -379,9 +393,10 @@ object BackupCodec {
         val type = map.stringOrNull("type")?.let { raw ->
             runCatching { IntervalType.valueOf(raw) }.getOrDefault(IntervalType.WORK)
         } ?: IntervalType.WORK
+        val defaultPurpose = if (type == IntervalType.WORK) SessionPurpose.PRODUCTIVE else SessionPurpose.RESTFUL
         val purpose = map.stringOrNull("purpose")?.let { raw ->
-            runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(SessionPurpose.PRODUCTIVE)
-        } ?: if (type == IntervalType.WORK) SessionPurpose.PRODUCTIVE else SessionPurpose.RESTFUL
+            runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(defaultPurpose)
+        } ?: defaultPurpose
         val status = map.stringOrNull("status")?.let { raw ->
             runCatching { SessionStatus.valueOf(raw) }.getOrDefault(SessionStatus.COMPLETED)
         } ?: SessionStatus.COMPLETED
@@ -410,7 +425,27 @@ object BackupCodec {
             status = status,
             plannedEndTimeMillis = plannedEndMillis,
             deletedAtMillis = (map["deletedAtMillis"] as? Number)?.toLong(),
+            pauseIntervals = parsePauseIntervals(map["pauseIntervals"]),
         )
+    }
+
+    private fun parsePauseIntervals(raw: Any?): List<SessionPauseInterval> {
+        val list = raw as? List<*> ?: return emptyList()
+        return list.mapNotNull { entry ->
+            val obj = entry as? Map<*, *> ?: return@mapNotNull null
+            val start = obj.longOrDefault("startMillis", -1L).takeIf { it >= 0L } ?: return@mapNotNull null
+            val end = obj.longOrDefault("endMillis", start)
+            val duration = obj.intOrDefault("durationSec", 0).takeIf { it > 0 } ?: return@mapNotNull null
+            val kind = obj.stringOrNull("kind")?.let { name ->
+                runCatching { PauseIntervalKind.valueOf(name) }.getOrDefault(PauseIntervalKind.PAUSE)
+            } ?: PauseIntervalKind.PAUSE
+            SessionPauseInterval(
+                startMillis = start,
+                endMillis = end,
+                durationSec = duration,
+                kind = kind,
+            )
+        }.sortedBy { it.startMillis }
     }
 
     private fun parseTagHistory(map: Map<*, *>): TagHistoryEntity? {
@@ -473,7 +508,8 @@ object BackupCodec {
 
     private fun parseScheduledSession(map: Map<*, *>): ScheduledSessionEntity? {
         val title = map.stringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val dateKey = map.stringOrNull("dateKey")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val dateKey = map.stringOrNull("dateKey")?.trim()
+            ?.takeIf { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) } ?: return null
         val purpose = map.stringOrNull("purpose")?.let { raw ->
             runCatching { SessionPurpose.valueOf(raw) }.getOrDefault(SessionPurpose.PRODUCTIVE)
         } ?: SessionPurpose.PRODUCTIVE

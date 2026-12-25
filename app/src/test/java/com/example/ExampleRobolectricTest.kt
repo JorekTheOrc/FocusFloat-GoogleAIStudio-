@@ -25,12 +25,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.backup.BackupCodec
 import com.example.data.backup.BackupPayload
+import com.example.data.backup.ImportMode
 import com.example.data.local.AppDatabase
+import com.example.data.local.DailyGoalItemEntity
+import com.example.data.local.PauseIntervalCodec
 import com.example.data.local.PresetEntity
 import com.example.data.local.ScheduledSessionEntity
 import com.example.data.local.SessionHistoryEntity
+import com.example.data.model.DailyFocusGoalHelper
 import com.example.data.model.IntervalType
+import com.example.data.model.PauseIntervalKind
 import com.example.data.model.ScheduleRepeatType
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionStatus
 import com.example.data.model.SessionTimingMode
@@ -54,6 +60,7 @@ import androidx.compose.runtime.mutableStateListOf
 import com.example.data.model.DailyGoalTaskCandidate
 import com.example.ui.PresetCatalogItem
 import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.DailyGoalCandidateCarousel
 import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
 import com.example.ui.components.HistoryTrashModalDialog
@@ -69,7 +76,9 @@ import com.example.ui.screens.MultiWordTagEditor
 import com.example.ui.screens.OverlayWakeStatusCard
 import com.example.ui.screens.PermissionRow
 import com.example.ui.screens.PresetsScreen
+import com.example.ui.screens.computeDailyWeeklyFocusSummary
 import com.example.ui.theme.FocusFloatTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -1155,5 +1164,517 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("goal_candidate_deep work").performClick()
         composeRule.onNodeWithTag("save_daily_goal_button").performClick()
         assertEquals(1, savedPlanSize)
+    }
+
+    @Test
+    fun `applying timer preset during stopwatch preserves elapsed session and switches back to timer`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        var elapsedClockMs = 1_000L
+        var wallClockMs = 1_700_000_000_000L
+        val fakeClock = object : ClockProvider {
+            override fun elapsedRealtimeMs(): Long = elapsedClockMs
+            override fun currentTimeMs(): Long = wallClockMs
+        }
+        try {
+            val repo = FocusRepository(
+                presetDao = db.presetDao(),
+                sessionHistoryDao = db.sessionHistoryDao(),
+                tagHistoryDao = db.tagHistoryDao(),
+                titleColorDao = db.titleColorDao(),
+                activityScheduleDao = db.activityScheduleDao(),
+                dailyGoalItemDao = db.dailyGoalItemDao(),
+                scheduledSessionDao = db.scheduledSessionDao(),
+            )
+            val engine = TimerEngine(
+                focusRepository = repo,
+                settingsRepository = SettingsRepository(context),
+                soundAlertManager = SoundAlertManager(context),
+                clock = fakeClock,
+            )
+
+            engine.setTimingMode(SessionTimingMode.STOPWATCH)
+            engine.setStopwatchAlertMinutes(0) // no target (totalPhaseSec = 0)
+            engine.startOrResume()
+
+            elapsedClockMs += 120_000L
+            wallClockMs += 120_000L
+            engine.pause()
+
+            engine.applySessionSetup(
+                workTitle = "Deep Focus",
+                workMinutes = 50,
+                breakMinutes = 10,
+                breakEnabled = true,
+                breakTitle = "Перерыв",
+                description = "",
+                tags = emptyList(),
+                startImmediately = false,
+            )
+
+            assertEquals(SessionTimingMode.TIMER, engine.state.value.timingMode)
+            assertEquals(50 * 60, engine.state.value.remainingSec)
+            assertEquals(50 * 60, engine.state.value.totalPhaseSec)
+
+            repeat(20) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                if (repo.history.first().isNotEmpty()) return@repeat
+                kotlinx.coroutines.delay(50L)
+            }
+            val saved = repo.history.first()
+            assertEquals(1, saved.size)
+            assertEquals(120, saved.first().actualDurationSec)
+            assertEquals(120, saved.first().plannedDurationSec)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `renameTagEverywhere updates scheduled sessions and merge ignores trashed duplicates`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = FocusRepository(
+                presetDao = db.presetDao(),
+                sessionHistoryDao = db.sessionHistoryDao(),
+                tagHistoryDao = db.tagHistoryDao(),
+                titleColorDao = db.titleColorDao(),
+                activityScheduleDao = db.activityScheduleDao(),
+                dailyGoalItemDao = db.dailyGoalItemDao(),
+                scheduledSessionDao = db.scheduledSessionDao(),
+            )
+            val schedId = repo.saveScheduledSession(
+                ScheduledSessionEntity(
+                    title = "Morning Plan",
+                    tags = listOf("old tag"),
+                    dateKey = "2026-06-15",
+                    startMinuteOfDay = 540,
+                    endMinuteOfDay = 600,
+                )
+            )
+            repo.renameTagEverywhere("old tag", "new tag")
+            val updatedSched = repo.getScheduledSessionById(schedId)
+            assertNotNull(updatedSched)
+            assertEquals(listOf("new tag"), updatedSched!!.tags)
+
+            val trashedPreset = PresetEntity(
+                title = "Deleted Sprint",
+                workMinutes = 25,
+                breakMinutes = 5,
+                breakEnabled = true,
+                deletedAtMillis = System.currentTimeMillis(),
+            )
+            db.presetDao().insert(trashedPreset)
+            val mergePayload = BackupPayload(
+                presets = listOf(trashedPreset.copy(id = 0L, deletedAtMillis = null)),
+            )
+            repo.importBackup(mergePayload, ImportMode.MERGE, SettingsRepository(context))
+            assertEquals(0, repo.presets.first().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `backup codec defaults break purpose to restful and rejects invalid schedule dateKey`() {
+        val json = """
+            {
+              "history": [
+                {"title": "Short Break", "type": "BREAK", "purpose": "UNKNOWN", "plannedDurationSec": 300, "actualDurationSec": 300, "startTimeMillis": 1000, "endTimeMillis": 301000}
+              ],
+              "scheduledSessions": [
+                {"title": "Bad Date", "dateKey": "not-a-date", "startMinuteOfDay": 540, "endMinuteOfDay": 600}
+              ]
+            }
+        """.trimIndent()
+        val decoded = BackupCodec.decode(json)
+        assertEquals(SessionPurpose.RESTFUL, decoded.history.first().purpose)
+        assertEquals(0, decoded.scheduledSessions.size)
+    }
+
+    @Test
+    fun `daily weekly summary excludes future sessions beyond today`() {
+        val now = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.JUNE, 15, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val todaySession = SessionHistoryEntity(
+            id = 1L,
+            title = "Today",
+            type = IntervalType.WORK,
+            plannedDurationSec = 600,
+            actualDurationSec = 600,
+            startTimeMillis = now - 600_000L,
+            endTimeMillis = now,
+            status = SessionStatus.COMPLETED,
+        )
+        val futureSession = SessionHistoryEntity(
+            id = 2L,
+            title = "Tomorrow",
+            type = IntervalType.WORK,
+            plannedDurationSec = 900,
+            actualDurationSec = 900,
+            startTimeMillis = now + 24L * 60 * 60_000L,
+            endTimeMillis = now + 24L * 60 * 60_000L + 900_000L,
+            status = SessionStatus.COMPLETED,
+        )
+
+        val summary = computeDailyWeeklyFocusSummary(
+            sessions = listOf(todaySession, futureSession),
+            nowMillis = now,
+        )
+        assertEquals(600, summary.todayWorkSeconds)
+        assertEquals(600, summary.weekWorkSeconds)
+        assertEquals(1, summary.todayCompletedWorkCount)
+    }
+
+    private suspend fun pumpMainLooperUntil(
+        attempts: Int = 30,
+        condition: suspend () -> Boolean,
+    ) {
+        repeat(attempts) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            delay(40L)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `live session inserts IN_PROGRESS immediately, deletes draft if stopped under 60s, and finalizes pause records`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            var elapsedClockMs = 5_000L
+            var wallClockMs = 1_750_000_000_000L
+            val fakeClock = object : ClockProvider {
+                override fun elapsedRealtimeMs(): Long = elapsedClockMs
+                override fun currentTimeMs(): Long = wallClockMs
+            }
+            val repo = FocusRepository(
+                presetDao = db.presetDao(),
+                sessionHistoryDao = db.sessionHistoryDao(),
+                tagHistoryDao = db.tagHistoryDao(),
+                titleColorDao = db.titleColorDao(),
+            )
+            val settingsRepo = SettingsRepository(context)
+            val sound = SoundAlertManager(context)
+            val engine = TimerEngine(repo, settingsRepo, sound, fakeClock)
+
+            // 1. Start and immediately verify IN_PROGRESS row exists
+            engine.setTimingMode(SessionTimingMode.TIMER)
+            engine.startOrResume()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().isNotEmpty() }
+            val draftRows = db.sessionHistoryDao().getAllOnce()
+            assertEquals(1, draftRows.size)
+            assertEquals(SessionStatus.IN_PROGRESS, draftRows.first().status)
+
+            // 2. Stop before 60 seconds -> draft row is deleted
+            elapsedClockMs += 25_000L
+            wallClockMs += 25_000L
+            engine.stopAndReset()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().isEmpty() }
+            assertEquals(0, db.sessionHistoryDao().getAllOnce().size)
+
+            // 3. Start again, pause at 30s, resume after 45s pause, run past 60s, and stop -> single COMPLETED row with PAUSE interval
+            engine.startOrResume()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().isNotEmpty() }
+            elapsedClockMs += 30_000L
+            wallClockMs += 30_000L
+            engine.pause()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().firstOrNull()?.actualDurationSec == 30 }
+
+            val pausedRow = db.sessionHistoryDao().getAllOnce().single()
+            assertEquals(SessionStatus.IN_PROGRESS, pausedRow.status)
+            assertEquals(30, pausedRow.actualDurationSec)
+
+            // Stay paused for 45 wall seconds
+            wallClockMs += 45_000L
+            engine.startOrResume()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().firstOrNull()?.pauseIntervals?.size == 1 }
+
+            elapsedClockMs += 50_000L
+            wallClockMs += 50_000L
+            engine.stopAndReset()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().firstOrNull()?.status == SessionStatus.COMPLETED }
+
+            val finalRows = db.sessionHistoryDao().getAllOnce()
+            assertEquals(1, finalRows.size)
+            val finalSession = finalRows.single()
+            assertEquals(SessionStatus.COMPLETED, finalSession.status)
+            assertEquals(80, finalSession.actualDurationSec)
+            assertEquals(1, finalSession.pauseIntervals.size)
+            assertEquals(PauseIntervalKind.PAUSE, finalSession.pauseIntervals.first().kind)
+            assertEquals(45, finalSession.pauseIntervals.first().durationSec)
+            sound.stop()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `orphaned IN_PROGRESS recovery keeps 10s+ sessions as INTERRUPTED and removes tiny drafts`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val now = 1_750_000_000_000L
+            db.sessionHistoryDao().insert(
+                SessionHistoryEntity(
+                    title = "Killed Run",
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 1500,
+                    actualDurationSec = 40,
+                    startTimeMillis = now - 40_000L,
+                    endTimeMillis = now,
+                    status = SessionStatus.IN_PROGRESS,
+                )
+            )
+            db.sessionHistoryDao().insert(
+                SessionHistoryEntity(
+                    title = "Tiny Draft",
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 1500,
+                    actualDurationSec = 5,
+                    startTimeMillis = now - 5_000L,
+                    endTimeMillis = now,
+                    status = SessionStatus.IN_PROGRESS,
+                )
+            )
+            val repo = FocusRepository(
+                presetDao = db.presetDao(),
+                sessionHistoryDao = db.sessionHistoryDao(),
+                tagHistoryDao = db.tagHistoryDao(),
+                titleColorDao = db.titleColorDao(),
+            )
+            val settingsRepo = SettingsRepository(context)
+            val sound = SoundAlertManager(context)
+            TimerEngine(repo, settingsRepo, sound)
+            pumpMainLooperUntil { db.sessionHistoryDao().getInProgressOnce().isEmpty() }
+
+            val remaining = db.sessionHistoryDao().getAllOnce()
+            assertEquals(1, remaining.size)
+            assertEquals("Killed Run", remaining.single().title)
+            assertEquals(SessionStatus.INTERRUPTED, remaining.single().status)
+            assertEquals(40, remaining.single().actualDurationSec)
+            sound.stop()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `running stopwatch adjustTimeMinutes deducts elapsed time, clamps at zero, records DEDUCTED, and rearms alert`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            var elapsedClockMs = 1_000L
+            var wallClockMs = 1_750_000_000_000L
+            val fakeClock = object : ClockProvider {
+                override fun elapsedRealtimeMs(): Long = elapsedClockMs
+                override fun currentTimeMs(): Long = wallClockMs
+            }
+            val repo = FocusRepository(
+                presetDao = db.presetDao(),
+                sessionHistoryDao = db.sessionHistoryDao(),
+                tagHistoryDao = db.tagHistoryDao(),
+                titleColorDao = db.titleColorDao(),
+            )
+            val settingsRepo = SettingsRepository(context)
+            val sound = SoundAlertManager(context)
+            val engine = TimerEngine(repo, settingsRepo, sound, fakeClock)
+
+            engine.setTimingMode(SessionTimingMode.STOPWATCH)
+            engine.setStopwatchAlertMinutes(5)
+            engine.startOrResume()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().isNotEmpty() }
+
+            // Jump forward +6m -> elapsed 360s, add +1m -> 420s, alert target stays 5m and fires
+            elapsedClockMs += 6 * 60_000L
+            wallClockMs += 6 * 60_000L
+            engine.adjustTimeMinutes(1)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(5, engine.state.value.stopwatchAlertMinutes)
+            assertEquals(420, engine.state.value.elapsedActiveSec)
+            assertEquals(true, engine.state.value.stopwatchAlertFired)
+
+            // Deduct 5 minutes -> elapsed 120s, alert re-armed, alert target still 5m
+            engine.adjustTimeMinutes(-5)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(5, engine.state.value.stopwatchAlertMinutes)
+            assertEquals(120, engine.state.value.elapsedActiveSec)
+            assertEquals(false, engine.state.value.stopwatchAlertFired)
+
+            // Deduct another 5 minutes -> clamps at 0s (never negative)
+            engine.adjustTimeMinutes(-5)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, engine.state.value.elapsedActiveSec)
+
+            // Add 2 minutes so session >= 60s and stop -> verify DEDUCTED intervals saved
+            engine.adjustTimeMinutes(2)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            engine.stopAndReset()
+            pumpMainLooperUntil { db.sessionHistoryDao().getAllOnce().firstOrNull()?.status == SessionStatus.COMPLETED }
+
+            val saved = db.sessionHistoryDao().getAllOnce().single()
+            assertEquals(120, saved.actualDurationSec)
+            val deducted = saved.pauseIntervals.filter { it.kind == PauseIntervalKind.DEDUCTED }
+            assertEquals(2, deducted.size)
+            assertEquals(300, deducted[0].durationSec)
+            assertEquals(120, deducted[1].durationSec)
+
+            // DailyFocusGoalHelper must not double-count IN_PROGRESS rows
+            val inProgress = saved.copy(id = 99L, status = SessionStatus.IN_PROGRESS, actualDurationSec = 300)
+            val goal = DailyFocusGoalHelper.computeTodayProgress(
+                history = listOf(saved, inProgress),
+                timerState = TimerState(
+                    phase = TimerPhase.WORK,
+                    status = TimerRunStatus.RUNNING,
+                    workPurpose = SessionPurpose.PRODUCTIVE,
+                    elapsedActiveSec = 300,
+                ),
+                targetMinutes = 60,
+                nowMillis = saved.startTimeMillis + 1000L,
+            )
+            assertEquals(120, goal.loggedWorkSeconds)
+            assertEquals(300, goal.activeWorkSeconds)
+            assertEquals(420, goal.totalFocusSeconds)
+            sound.stop()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `pause interval codec and backup codec round-trip PAUSE and DEDUCTED entries`() {
+        val intervals = listOf(
+            SessionPauseInterval(1000L, 46_000L, 45, PauseIntervalKind.PAUSE),
+            SessionPauseInterval(120_000L, 420_000L, 300, PauseIntervalKind.DEDUCTED),
+        )
+        val encoded = PauseIntervalCodec.encode(intervals)
+        val decoded = PauseIntervalCodec.decode(encoded)
+        assertEquals(intervals, decoded)
+
+        val payload = BackupPayload(
+            history = listOf(
+                SessionHistoryEntity(
+                    title = "Deep Work",
+                    type = IntervalType.WORK,
+                    plannedDurationSec = 1800,
+                    actualDurationSec = 1500,
+                    startTimeMillis = 1000L,
+                    endTimeMillis = 1_800_000L,
+                    status = SessionStatus.COMPLETED,
+                    pauseIntervals = intervals,
+                )
+            ),
+        )
+        val json = BackupCodec.encode(payload)
+        val parsed = BackupCodec.decode(json)
+        assertEquals(intervals, parsed.history.single().pauseIntervals)
+    }
+
+    @Test
+    fun `daily goal candidate carousel cycles with arrows and toggles selection`() {
+        val candidates = listOf(
+            DailyGoalTaskCandidate("coding", "Coding", 50),
+            DailyGoalTaskCandidate("reading", "Reading", 30),
+        )
+        var selected by mutableStateOf<List<DailyGoalItemEntity>>(emptyList())
+
+        composeRule.setContent {
+            FocusFloatTheme {
+                DailyGoalCandidateCarousel(
+                    candidates = candidates,
+                    selectedGoalItems = selected,
+                    titleColorMap = emptyMap(),
+                    onToggleCandidate = { candidate ->
+                        val exists = selected.any { it.normalizedTitle == candidate.normalizedTitle }
+                        selected = if (exists) {
+                            selected.filterNot { it.normalizedTitle == candidate.normalizedTitle }
+                        } else {
+                            selected + DailyGoalItemEntity(
+                                normalizedTitle = candidate.normalizedTitle,
+                                displayTitle = candidate.displayTitle,
+                                targetMinutes = candidate.suggestedMinutes,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Coding").assertIsDisplayed()
+        composeRule.onNodeWithTag("goal_carousel_next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Reading").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("goal_carousel_item").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("reading"), selected.map { it.normalizedTitle })
+
+        composeRule.onNodeWithTag("goal_carousel_prev").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Coding").assertIsDisplayed()
+    }
+
+    @Test
+    fun `history edit dialog displays detailed pause and deducted breakdown`() {
+        val now = 1_750_000_000_000L
+        val session = SessionHistoryEntity(
+            id = 42L,
+            title = "Focus Block",
+            type = IntervalType.WORK,
+            purpose = SessionPurpose.PRODUCTIVE,
+            plannedDurationSec = 1800,
+            actualDurationSec = 1200,
+            startTimeMillis = now - 1_500_000L,
+            endTimeMillis = now,
+            status = SessionStatus.INTERRUPTED,
+            pauseIntervals = listOf(
+                SessionPauseInterval(now - 900_000L, now - 840_000L, 60, PauseIntervalKind.PAUSE),
+                SessionPauseInterval(now - 600_000L, now - 300_000L, 300, PauseIntervalKind.DEDUCTED),
+            ),
+        )
+
+        composeRule.setContent {
+            FocusFloatTheme {
+                FullTextPreviewHost {
+                    HistoryScreen(
+                        sessions = listOf(session),
+                        trashedSessions = emptyList(),
+                        presets = emptyList(),
+                        tagHistory = emptyList(),
+                        titleColors = emptyList(),
+                        titleColorMap = emptyMap(),
+                        nonWorkSinceMillis = 0L,
+                        onUpdateSession = { _, _ -> },
+                        onDeleteSession = {},
+                        onClearHistory = {},
+                        onRenameTagEverywhere = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("filter_all").performClick()
+        composeRule.onNodeWithTag("history_lazy_list")
+            .performScrollToNode(hasTestTag("history_item_42"))
+        composeRule.onNodeWithTag("history_status_badge_42").assertExists()
+        composeRule.onNodeWithTag("history_item_42").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("session_pause_breakdown_card").assertExists()
+        composeRule.onNodeWithTag("pause_interval_row_0").assertExists()
+        composeRule.onNodeWithTag("pause_interval_row_1").assertExists()
     }
 }

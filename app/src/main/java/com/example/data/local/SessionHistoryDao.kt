@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.example.data.model.SessionPauseInterval
+import com.example.data.model.SessionStatus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -50,6 +52,32 @@ interface SessionHistoryDao {
 
     @Query("DELETE FROM session_history WHERE deletedAtMillis IS NOT NULL")
     suspend fun emptyTrash()
+
+    @Query("SELECT * FROM session_history WHERE status = 'IN_PROGRESS' AND deletedAtMillis IS NULL")
+    suspend fun getInProgressOnce(): List<SessionHistoryEntity>
+
+    @Query("UPDATE session_history SET status = :status WHERE id = :id")
+    suspend fun updateStatusById(id: Long, status: SessionStatus)
+
+    @Query(
+        "UPDATE session_history SET " +
+            "actualDurationSec = :actualDurationSec, " +
+            "endTimeMillis = :endTimeMillis, " +
+            "plannedDurationSec = :plannedDurationSec, " +
+            "plannedEndTimeMillis = :plannedEndTimeMillis, " +
+            "pauseIntervals = :pauseIntervals, " +
+            "status = :status " +
+            "WHERE id = :id"
+    )
+    suspend fun updateLiveCheckpoint(
+        id: Long,
+        actualDurationSec: Int,
+        endTimeMillis: Long,
+        plannedDurationSec: Int,
+        plannedEndTimeMillis: Long,
+        pauseIntervals: List<SessionPauseInterval>,
+        status: SessionStatus,
+    )
 
     @Query("DELETE FROM session_history")
     suspend fun deleteAll()

@@ -17,7 +17,9 @@ import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorDao
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.IntervalType
+import com.example.data.model.SessionPauseInterval
 import com.example.data.model.SessionPurpose
+import com.example.data.model.SessionStatus
 import com.example.data.model.TitleColorHelper
 import com.example.data.model.TypicalActivityHelper
 import kotlinx.coroutines.flow.Flow
@@ -427,6 +429,38 @@ class FocusRepository(
         return sessionHistoryDao.insert(session)
     }
 
+    suspend fun getInProgressSessionsOnce(): List<SessionHistoryEntity> {
+        return sessionHistoryDao.getInProgressOnce()
+    }
+
+    suspend fun updateLiveSessionCheckpoint(
+        id: Long,
+        actualDurationSec: Int,
+        endTimeMillis: Long,
+        plannedDurationSec: Int,
+        plannedEndTimeMillis: Long,
+        pauseIntervals: List<SessionPauseInterval>,
+        status: SessionStatus,
+    ) {
+        sessionHistoryDao.updateLiveCheckpoint(
+            id = id,
+            actualDurationSec = actualDurationSec,
+            endTimeMillis = endTimeMillis,
+            plannedDurationSec = plannedDurationSec,
+            plannedEndTimeMillis = plannedEndTimeMillis,
+            pauseIntervals = pauseIntervals,
+            status = status,
+        )
+    }
+
+    suspend fun markSessionInterrupted(id: Long) {
+        sessionHistoryDao.updateStatusById(id, SessionStatus.INTERRUPTED)
+    }
+
+    suspend fun deleteDraftSessionHard(id: Long) {
+        sessionHistoryDao.deleteById(id)
+    }
+
     suspend fun saveManualHistorySession(
         session: SessionHistoryEntity,
         explicitColorArgb: Long? = null,
@@ -556,6 +590,13 @@ class FocusRepository(
                 presetDao.update(preset.copy(tags = updatedTags))
             }
         }
+
+        scheduledSessionDao?.getAllOnce()?.forEach { scheduled ->
+            if (scheduled.tags.any { it.equals(oldTrimmed, ignoreCase = true) }) {
+                val updatedTags = replaceTagInList(scheduled.tags, oldTrimmed, newTrimmed)
+                scheduledSessionDao.update(scheduled.copy(tags = updatedTags))
+            }
+        }
     }
 
     suspend fun exportBackup(settings: AppSettings): BackupPayload {
@@ -618,7 +659,7 @@ class FocusRepository(
             }
             ImportMode.MERGE -> {
                 runInTransaction {
-                    val existingPresets = presetDao.getAllOnce()
+                    val existingPresets = presetDao.getAllIncludingTrashOnce()
                     val existingPresetKeys = existingPresets.associateBy { presetSignature(it) }.toMutableMap()
                     val presetsToInsert = mutableListOf<PresetEntity>()
 
@@ -628,7 +669,7 @@ class FocusRepository(
                         if (existing == null) {
                             presetsToInsert.add(incoming.copy(id = 0L))
                             existingPresetKeys[sig] = incoming
-                        } else if (incoming.isPinned && !existing.isPinned) {
+                        } else if (existing.deletedAtMillis == null && incoming.isPinned && !existing.isPinned) {
                             presetDao.update(existing.copy(isPinned = true))
                         }
                     }
@@ -636,7 +677,7 @@ class FocusRepository(
                         presetDao.insertAll(presetsToInsert)
                     }
 
-                    val existingSessions = sessionHistoryDao.getAllOnce()
+                    val existingSessions = sessionHistoryDao.getAllIncludingTrashOnce()
                     val existingSessionKeys = existingSessions.map { sessionSignature(it) }.toMutableSet()
                     val sessionsToInsert = payload.history.filter { incoming ->
                         existingSessionKeys.add(sessionSignature(incoming))
@@ -741,7 +782,7 @@ class FocusRepository(
 
         private fun presetSignature(p: PresetEntity): String {
             val normTags = p.tags.map { it.trim().lowercase() }.sorted().joinToString(",")
-            return "${p.title.trim().lowercase()}|${p.workMinutes}|${p.breakMinutes}|${p.purpose.name}|${p.description.trim().lowercase()}|$normTags"
+            return "${p.title.trim().lowercase()}|${p.workMinutes}|${p.breakMinutes}|${p.breakEnabled}|${p.breakTitle.trim().lowercase()}|${p.purpose.name}|${p.description.trim().lowercase()}|$normTags"
         }
 
         private fun sessionSignature(s: SessionHistoryEntity): String {

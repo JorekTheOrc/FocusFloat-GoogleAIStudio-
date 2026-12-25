@@ -108,6 +108,7 @@ object TypicalActivityHelper {
         val workHistory = history
             .filter {
                 it.type == IntervalType.WORK &&
+                    it.status != SessionStatus.IN_PROGRESS &&
                     it.id != excludedHistoryId &&
                     it.actualDurationSec >= MIN_WORK_SEC &&
                     TitleColorHelper.normalizeTitleKey(it.title).isNotEmpty()
@@ -368,6 +369,7 @@ object TypicalActivityHelper {
         val workByKey = history
             .filter {
                 it.type == IntervalType.WORK &&
+                    it.status != SessionStatus.IN_PROGRESS &&
                     it.actualDurationSec >= MIN_WORK_SEC &&
                     TitleColorHelper.normalizeTitleKey(it.title).isNotEmpty()
             }

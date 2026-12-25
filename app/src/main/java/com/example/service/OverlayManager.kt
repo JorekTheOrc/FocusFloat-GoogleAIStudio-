@@ -806,8 +806,12 @@ fun FloatingTimerOverlayCard(
                             5 to R.string.cd_adjust_plus_5,
                         )
                         adjustments.forEach { (delta, cdRes) ->
-                            val enabled = !(state.status == TimerRunStatus.AWAITING_NEXT && delta < 0) &&
-                                !(state.isStopwatch && state.stopwatchAlertMinutes == 0 && delta < 0)
+                            val enabled = when {
+                                state.status == TimerRunStatus.AWAITING_NEXT && delta < 0 -> false
+                                state.isStopwatch && state.status != TimerRunStatus.IDLE && delta < 0 -> state.elapsedActiveSec > 0
+                                state.isStopwatch && state.status == TimerRunStatus.IDLE && delta < 0 -> state.stopwatchAlertMinutes > 0
+                                else -> true
+                            }
                             val label = if (delta > 0) "+$delta" else "$delta"
                             val cd = stringResource(cdRes)
                             Surface(
