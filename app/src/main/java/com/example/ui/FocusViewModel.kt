@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -117,6 +118,15 @@ class FocusViewModel(
 ) : AndroidViewModel(application) {
 
     val timerState: StateFlow<TimerState> = timerEngine.state
+
+    val nonWorkSinceMillis: StateFlow<Long> = timerEngine.state
+        .map { it.nonWorkSinceMillis }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = timerEngine.state.value.nonWorkSinceMillis,
+        )
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
         scope = viewModelScope,

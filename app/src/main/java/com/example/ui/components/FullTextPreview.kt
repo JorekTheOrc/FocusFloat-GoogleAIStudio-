@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -169,15 +170,13 @@ fun Modifier.longPressTextPreview(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ): Modifier {
-    if (!enabled && onClick == null) return this
+    if (!enabled) {
+        return if (onClick != null) this.clickable(onClick = onClick) else this
+    }
     val triggerPreview = rememberFullTextPreviewTrigger()
     return this.combinedClickable(
         onClick = { onClick?.invoke() },
-        onLongClick = if (enabled) {
-            { triggerPreview(title, body, accentColor) }
-        } else {
-            null
-        },
+        onLongClick = { triggerPreview(title, body, accentColor) },
     )
 }
 

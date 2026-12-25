@@ -8,6 +8,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -87,24 +90,6 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-
-    val timerState by viewModel.timerState.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val presets by viewModel.presets.collectAsStateWithLifecycle()
-    val trashedPresets by viewModel.trashedPresets.collectAsStateWithLifecycle()
-    val presetCatalog by viewModel.presetCatalog.collectAsStateWithLifecycle()
-    val quickPresets by viewModel.quickPresets.collectAsStateWithLifecycle()
-    val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    val trashedHistory by viewModel.trashedHistory.collectAsStateWithLifecycle()
-    val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
-    val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
-    val activitySchedules by viewModel.activitySchedules.collectAsStateWithLifecycle()
-    val typicalActivityProfiles by viewModel.typicalActivityProfiles.collectAsStateWithLifecycle()
-    val activeTypicalSuggestion by viewModel.activeTypicalSuggestion.collectAsStateWithLifecycle()
-    val dailyGoalItems by viewModel.dailyGoalItems.collectAsStateWithLifecycle()
-    val scheduledSessions by viewModel.scheduledSessions.collectAsStateWithLifecycle()
-    val isSoundPlaying by viewModel.isSoundPlaying.collectAsStateWithLifecycle()
 
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasNotificationPermission by remember { mutableStateOf(checkNotificationGranted(context)) }
@@ -215,8 +200,23 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                     NavHost(
                         navController = navController,
                         startDestination = FocusDestination.TIMER.route,
+                        enterTransition = { fadeIn(animationSpec = tween(140)) },
+                        exitTransition = { fadeOut(animationSpec = tween(110)) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+                        popExitTransition = { fadeOut(animationSpec = tween(110)) },
                     ) {
                         composable(FocusDestination.TIMER.route) {
+                            val timerState by viewModel.timerState.collectAsStateWithLifecycle()
+                            val settings by viewModel.settings.collectAsStateWithLifecycle()
+                            val presets by viewModel.presets.collectAsStateWithLifecycle()
+                            val quickPresets by viewModel.quickPresets.collectAsStateWithLifecycle()
+                            val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
+                            val history by viewModel.history.collectAsStateWithLifecycle()
+                            val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
+                            val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
+                            val typicalActivityProfiles by viewModel.typicalActivityProfiles.collectAsStateWithLifecycle()
+                            val activeTypicalSuggestion by viewModel.activeTypicalSuggestion.collectAsStateWithLifecycle()
+                            val dailyGoalItems by viewModel.dailyGoalItems.collectAsStateWithLifecycle()
                             MainTimerScreen(
                                 timerState = timerState,
                                 settings = settings,
@@ -227,6 +227,7 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 titleColors = titleColors,
                                 titleColorMap = titleColorMap,
                                 dailyGoalItems = dailyGoalItems,
+                                typicalActivityProfiles = typicalActivityProfiles,
                                 activeTypicalSuggestion = activeTypicalSuggestion,
                                 hasOverlayPermission = hasOverlayPermission,
                                 hasNotificationPermission = hasNotificationPermission,
@@ -296,6 +297,13 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                         }
 
                         composable(FocusDestination.PRESETS.route) {
+                            val presets by viewModel.presets.collectAsStateWithLifecycle()
+                            val trashedPresets by viewModel.trashedPresets.collectAsStateWithLifecycle()
+                            val presetCatalog by viewModel.presetCatalog.collectAsStateWithLifecycle()
+                            val history by viewModel.history.collectAsStateWithLifecycle()
+                            val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
+                            val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
+                            val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
                             PresetsScreen(
                                 catalogItems = presetCatalog,
                                 presets = presets,
@@ -325,6 +333,13 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                         }
 
                         composable(FocusDestination.CALENDAR.route) {
+                            val scheduledSessions by viewModel.scheduledSessions.collectAsStateWithLifecycle()
+                            val presets by viewModel.presets.collectAsStateWithLifecycle()
+                            val presetCatalog by viewModel.presetCatalog.collectAsStateWithLifecycle()
+                            val history by viewModel.history.collectAsStateWithLifecycle()
+                            val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
+                            val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
+                            val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
                             CalendarScreen(
                                 scheduledSessions = scheduledSessions,
                                 presets = presets,
@@ -346,6 +361,15 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                         }
 
                         composable(FocusDestination.HISTORY.route) {
+                            val history by viewModel.history.collectAsStateWithLifecycle()
+                            val trashedHistory by viewModel.trashedHistory.collectAsStateWithLifecycle()
+                            val presets by viewModel.presets.collectAsStateWithLifecycle()
+                            val tagHistory by viewModel.tagHistory.collectAsStateWithLifecycle()
+                            val titleColors by viewModel.titleColors.collectAsStateWithLifecycle()
+                            val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
+                            val nonWorkSince by viewModel.nonWorkSinceMillis.collectAsStateWithLifecycle()
+                            val settings by viewModel.settings.collectAsStateWithLifecycle()
+                            val activitySchedules by viewModel.activitySchedules.collectAsStateWithLifecycle()
                             HistoryScreen(
                                 sessions = history,
                                 trashedSessions = trashedHistory,
@@ -353,8 +377,8 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                                 tagHistory = tagHistory,
                                 titleColors = titleColors,
                                 titleColorMap = titleColorMap,
-                                nonWorkSinceMillis = if (timerState.nonWorkSinceMillis > 0L) {
-                                    timerState.nonWorkSinceMillis
+                                nonWorkSinceMillis = if (nonWorkSince > 0L) {
+                                    nonWorkSince
                                 } else {
                                     settings.lastNonWorkSinceMillis
                                 },
@@ -382,6 +406,13 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                         }
 
                         composable(FocusDestination.SETTINGS.route) {
+                            val settings by viewModel.settings.collectAsStateWithLifecycle()
+                            val isSoundPlaying by viewModel.isSoundPlaying.collectAsStateWithLifecycle()
+                            val titleColorMap by viewModel.titleColorMap.collectAsStateWithLifecycle()
+                            val typicalActivityProfiles by viewModel.typicalActivityProfiles.collectAsStateWithLifecycle()
+                            val dailyGoalItems by viewModel.dailyGoalItems.collectAsStateWithLifecycle()
+                            val presets by viewModel.presets.collectAsStateWithLifecycle()
+                            val history by viewModel.history.collectAsStateWithLifecycle()
                             SettingsScreen(
                                 settings = settings,
                                 isSoundPlaying = isSoundPlaying,

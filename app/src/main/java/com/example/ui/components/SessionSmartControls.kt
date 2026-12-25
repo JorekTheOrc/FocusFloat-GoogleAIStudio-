@@ -251,19 +251,19 @@ fun SessionPurposeBadge(
     val fullDescription = stringResource(
         if (isProductive) R.string.purpose_productive_full_desc else R.string.purpose_restful_full_desc
     )
-    val triggerPreview = rememberFullTextPreviewTrigger()
-
     val interactionModifier = when {
-        enableLongPressPreview || onClick != null -> Modifier
+        enableLongPressPreview -> {
+            val triggerPreview = rememberFullTextPreviewTrigger()
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .combinedClickable(
+                    onClick = { onClick?.invoke() },
+                    onLongClick = { triggerPreview(label, fullDescription, color) },
+                )
+        }
+        onClick != null -> Modifier
             .clip(RoundedCornerShape(6.dp))
-            .combinedClickable(
-                onClick = { onClick?.invoke() },
-                onLongClick = if (enableLongPressPreview) {
-                    { triggerPreview(label, fullDescription, color) }
-                } else {
-                    null
-                },
-            )
+            .clickable(onClick = onClick)
         else -> Modifier
     }
 

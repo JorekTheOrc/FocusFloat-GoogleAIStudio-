@@ -104,14 +104,13 @@ import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TimeOfDayField
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
+import com.example.ui.components.DateFormatCache
 import com.example.ui.components.formatDurationHm
 import com.example.ui.components.longPressTextPreview
 import com.example.ui.components.parseDurationMinutes
 import com.example.ui.components.resolveSessionDisplayColor
 import com.example.ui.theme.MonoFontFamily
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 private val WEEKDAY_SHORT_LABELS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -176,7 +175,7 @@ fun CalendarScreen(
                         .align(Alignment.TopCenter)
                         .testTag("calendar_lazy_list"),
                 ) {
-                    item {
+                    item(key = "calendar_header", contentType = "header") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -325,7 +324,7 @@ fun CalendarScreen(
                             }
                         }
                     } else {
-                        items(dayEvents, key = { it.id }) { event ->
+                        items(dayEvents, key = { it.id }, contentType = { "event_card" }) { event ->
                             ScheduledEventCard(
                                 event = event,
                                 accentColor = resolveSessionDisplayColor(
@@ -467,9 +466,9 @@ private fun CalendarMonthCard(
         remember(selectedDateKey) { calendarFromDateKey(selectedDateKey).timeInMillis }
     }
     val monthTitle = remember(headerCalMillis) {
-        SimpleDateFormat("LLLL yyyy", Locale.getDefault())
-            .format(Date(headerCalMillis))
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+        val locale = Locale.getDefault()
+        DateFormatCache.format("LLLL yyyy", headerCalMillis, locale)
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
     }
 
     val visibleRows = remember(monthStartCal.timeInMillis, selectedDateKey, isExpanded) {
@@ -496,11 +495,10 @@ private fun CalendarMonthCard(
     }
 
     val eventCountsByDate = remember(scheduledSessions, visibleRows) {
+        val enabledSessions = scheduledSessions.filter { it.isEnabled }
         val allDates = visibleRows.flatten().filterNotNull()
         allDates.associateWith { dateKey ->
-            scheduledSessions.filter {
-                it.isEnabled && CalendarScheduleHelper.occursOnDate(it, dateKey)
-            }
+            enabledSessions.filter { CalendarScheduleHelper.occursOnDate(it, dateKey) }
         }
     }
 
@@ -517,7 +515,7 @@ private fun CalendarMonthCard(
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
+                        stiffness = Spring.StiffnessMedium,
                     ),
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -776,13 +774,7 @@ private fun ScheduledEventCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .longPressTextPreview(
-                            title = event.title,
-                            body = previewBody,
-                            accentColor = accentColor,
-                        ),
+                    modifier = Modifier.weight(1f),
                 )
                 Switch(
                     checked = event.isEnabled,
@@ -799,13 +791,7 @@ private fun ScheduledEventCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .padding(end = 6.dp)
-                        .longPressTextPreview(
-                            title = event.title,
-                            body = event.description,
-                            accentColor = accentColor,
-                        ),
+                    modifier = Modifier.padding(end = 6.dp),
                 )
             }
 
@@ -818,7 +804,7 @@ private fun ScheduledEventCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    SessionPurposeBadge(purpose = event.purpose, compact = true)
+                    SessionPurposeBadge(purpose = event.purpose, compact = true, enableLongPressPreview = false)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1429,7 +1415,7 @@ fun StopwatchTargetAlertDialog(
 
 private fun formatDisplayDate(dateKey: String): String {
     val cal = CalendarScheduleHelper.parseDateKey(dateKey) ?: return dateKey
-    return SimpleDateFormat("d MMMM", Locale.getDefault()).format(cal.time)
+    return DateFormatCache.format("d MMMM", cal.timeInMillis)
 }
 
 private fun formatMinutesShort(minutes: Int): String {

@@ -72,8 +72,6 @@ import com.example.data.model.SessionPurpose
 import com.example.ui.theme.BreakEmerald
 import com.example.ui.theme.IdleAmber
 import com.example.ui.theme.MonoFontFamily
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -498,7 +496,7 @@ private fun UnifiedTrashModalDialog(
                                 .fillMaxWidth()
                                 .weight(1f, fill = false),
                         ) {
-                            items(items, key = { it.id }) { item ->
+                            items(items, key = { it.id }, contentType = { "trash_item" }) { item ->
                                 UnifiedTrashItemCard(
                                     item = item,
                                     onRestore = { onRestoreItem(item.id) },
@@ -594,13 +592,7 @@ private fun UnifiedTrashItemCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .longPressTextPreview(
-                            title = item.title,
-                            body = item.fullPreviewBody,
-                            accentColor = item.accentColor,
-                        ),
+                    modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
@@ -626,7 +618,7 @@ private fun UnifiedTrashItemCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (item.purpose != null) {
-                    SessionPurposeBadge(purpose = item.purpose)
+                    SessionPurposeBadge(purpose = item.purpose, enableLongPressPreview = false)
                 }
                 if (item.subtitleText.isNotBlank()) {
                     Surface(
@@ -639,13 +631,7 @@ private fun UnifiedTrashItemCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                .longPressTextPreview(
-                                    title = item.title,
-                                    body = item.subtitleText,
-                                    accentColor = item.accentColor,
-                                ),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -660,13 +646,7 @@ private fun UnifiedTrashItemCard(
                             color = item.accentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                .longPressTextPreview(
-                                    title = item.title,
-                                    body = "#$tag",
-                                    accentColor = item.accentColor,
-                                ),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -680,11 +660,6 @@ private fun UnifiedTrashItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.longPressTextPreview(
-                        title = item.title,
-                        body = item.description,
-                        accentColor = item.accentColor,
-                    ),
                 )
             }
 
@@ -756,15 +731,12 @@ private fun UnifiedTrashItemCard(
 }
 
 private fun formatSessionRangeShort(startMillis: Long, endMillis: Long): String {
-    val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
-    val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return "${dateFmt.format(Date(startMillis))} • ${timeFmt.format(Date(startMillis))} – ${timeFmt.format(Date(endMillis))}"
+    return "${DateFormatCache.format("dd MMM", startMillis)} • ${DateFormatCache.format("HH:mm", startMillis)} – ${DateFormatCache.format("HH:mm", endMillis)}"
 }
 
 private fun formatDeletedTimestamp(deletedAtMillis: Long?): String {
     if (deletedAtMillis == null || deletedAtMillis <= 0L) return ""
-    val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-    return fmt.format(Date(deletedAtMillis))
+    return DateFormatCache.format("dd MMM, HH:mm", deletedAtMillis)
 }
 
 private fun formatTrashDuration(totalSeconds: Int): String {

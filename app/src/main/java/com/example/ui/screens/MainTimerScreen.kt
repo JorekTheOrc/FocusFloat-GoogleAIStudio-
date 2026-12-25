@@ -1,8 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -34,9 +40,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -83,6 +92,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +123,7 @@ import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.TagHistoryEntity
 import com.example.data.local.TitleColorEntity
 import com.example.data.model.DailyFocusGoalHelper
+import com.example.data.model.DailyGoalTaskCandidate
 import com.example.data.model.SessionPurpose
 import com.example.data.model.SessionTimingMode
 import com.example.data.model.TitleColorHelper
@@ -137,7 +148,6 @@ import com.example.ui.components.SessionPurposeSelector
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
 import com.example.ui.components.formatDurationHm
-import com.example.ui.components.DailyGoalCandidateCarousel
 import com.example.ui.components.formatGoalDuration
 import com.example.ui.components.longPressTextPreview
 import com.example.ui.components.parseDurationMinutes
@@ -162,6 +172,7 @@ fun MainTimerScreen(
     titleColors: List<TitleColorEntity>,
     titleColorMap: Map<String, Long>,
     dailyGoalItems: List<DailyGoalItemEntity> = emptyList(),
+    typicalActivityProfiles: List<TypicalActivityProfile> = emptyList(),
     activeTypicalSuggestion: TypicalActivitySuggestion? = null,
     hasOverlayPermission: Boolean,
     hasNotificationPermission: Boolean,
@@ -211,11 +222,24 @@ fun MainTimerScreen(
             titleColorMap = titleColorMap,
         )
     }
+    val bannerItems = remember(activeTypicalSuggestion, typicalActivityProfiles, productiveCandidates, titleColorMap) {
+        buildUnifiedBannerActivityItems(
+            activeSuggestion = activeTypicalSuggestion,
+            typicalProfiles = typicalActivityProfiles,
+            goalCandidates = productiveCandidates,
+            titleColorMap = titleColorMap,
+        )
+    }
+    val selectedGoalKeys = remember(dailyGoalItems) {
+        dailyGoalItems
+            .map { it.normalizedTitle.ifBlank { TitleColorHelper.normalizeTitleKey(it.displayTitle) } }
+            .toSet()
+    }
 
     val isWork = timerState.isStopwatch || timerState.phase == TimerPhase.WORK
     val phaseAccentColor by animateColorAsState(
         targetValue = if (isWork) WorkIndigo else BreakEmerald,
-        animationSpec = tween(250),
+        animationSpec = tween(180),
         label = "phaseAccent",
     )
     val accentColor = phaseAccentColor
@@ -414,46 +438,37 @@ fun MainTimerScreen(
                 }
             }
 
-            // Typical Activity Suggestion Banner
-            AnimatedVisibility(visible = activeTypicalSuggestion != null && !timerState.isSoundPlaying) {
-                activeTypicalSuggestion?.let { suggestion ->
-                    TypicalActivityBannerCard(
-                        suggestion = suggestion,
-                        defaultSnoozeMinutes = settings.activitySnoozeMinutes,
-                        onStart = { onStartTypicalSuggestion(suggestion.profile) },
-                        onConfigureTime = { schedulingProfile = suggestion.profile },
-                        onSnooze = { onSnoozeTypicalActivity(suggestion.profile, settings.activitySnoozeMinutes) },
-                        onDismissToday = { onDismissTypicalActivityToday(suggestion.profile) },
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
+            // Unified Regular Activity & Task Switcher Banner (with inline < / > arrows and Daily Goal toggle)
+            AnimatedVisibility(visible = bannerItems.isNotEmpty() && !timerState.isSoundPlaying) {
+                TypicalActivityBannerCard(
+                    items = bannerItems,
+                    selectedGoalKeys = selectedGoalKeys,
+                    defaultSnoozeMinutes = settings.activitySnoozeMinutes,
+                    onStart = { item -> onStartTypicalSuggestion(item.profile) },
+                    onConfigureTime = { item -> schedulingProfile = item.profile },
+                    onSnooze = { item -> onSnoozeTypicalActivity(item.profile, settings.activitySnoozeMinutes) },
+                    onDismissToday = { item -> onDismissTypicalActivityToday(item.profile) },
+                    onToggleGoalCandidate = { candidate ->
+                        val existing = dailyGoalItems.firstOrNull {
+                            it.normalizedTitle.ifBlank { TitleColorHelper.normalizeTitleKey(it.displayTitle) } == candidate.normalizedTitle
+                        }
+                        val nextPlan = if (existing != null) {
+                            dailyGoalItems.filterNot { it.id == existing.id && it.normalizedTitle == existing.normalizedTitle }
+                        } else {
+                            dailyGoalItems + DailyGoalItemEntity(
+                                normalizedTitle = candidate.normalizedTitle,
+                                displayTitle = candidate.displayTitle,
+                                targetMinutes = candidate.suggestedMinutes,
+                                presetId = candidate.presetId,
+                                sortOrder = dailyGoalItems.size,
+                                createdAt = System.currentTimeMillis(),
+                            )
+                        }
+                        onSaveDailyGoalPlan(nextPlan)
+                    },
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
             }
-
-            // Always-visible Suggested Daily Goals Carousel directly above the Daily Focus Goal progress card
-            DailyGoalCandidateCarousel(
-                candidates = productiveCandidates,
-                selectedGoalItems = dailyGoalItems,
-                titleColorMap = titleColorMap,
-                onToggleCandidate = { candidate ->
-                    val existing = dailyGoalItems.firstOrNull {
-                        it.normalizedTitle.ifBlank { TitleColorHelper.normalizeTitleKey(it.displayTitle) } == candidate.normalizedTitle
-                    }
-                    val nextPlan = if (existing != null) {
-                        dailyGoalItems.filterNot { it.id == existing.id && it.normalizedTitle == existing.normalizedTitle }
-                    } else {
-                        dailyGoalItems + DailyGoalItemEntity(
-                            normalizedTitle = candidate.normalizedTitle,
-                            displayTitle = candidate.displayTitle,
-                            targetMinutes = candidate.suggestedMinutes,
-                            presetId = candidate.presetId,
-                            sortOrder = dailyGoalItems.size,
-                            createdAt = System.currentTimeMillis(),
-                        )
-                    }
-                    onSaveDailyGoalPlan(nextPlan)
-                },
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
 
             // Compact Daily Focus Goal Tracker Card
             DailyFocusGoalCard(
@@ -737,20 +752,141 @@ fun MainTimerScreen(
     }
 }
 
+private data class BannerActivityItem(
+    val profile: TypicalActivityProfile,
+    val suggestionKind: TypicalActivitySuggestionKind?,
+    val isActiveSuggestion: Boolean,
+    val goalCandidate: DailyGoalTaskCandidate?,
+)
+
+private fun buildUnifiedBannerActivityItems(
+    activeSuggestion: TypicalActivitySuggestion?,
+    typicalProfiles: List<TypicalActivityProfile>,
+    goalCandidates: List<DailyGoalTaskCandidate>,
+    titleColorMap: Map<String, Long>,
+): List<BannerActivityItem> {
+    val result = mutableListOf<BannerActivityItem>()
+    val seenKeys = mutableSetOf<String>()
+    val candidateByKey = goalCandidates.associateBy { it.normalizedTitle }
+
+    fun candidateFor(profile: TypicalActivityProfile): DailyGoalTaskCandidate? {
+        candidateByKey[profile.normalizedTitle]?.let { return it }
+        return if (profile.purpose == SessionPurpose.PRODUCTIVE) {
+            DailyGoalTaskCandidate(
+                normalizedTitle = profile.normalizedTitle,
+                displayTitle = profile.displayTitle,
+                suggestedMinutes = profile.typicalWorkMinutes.coerceIn(1, 180),
+                presetId = null,
+                colorArgb = profile.colorArgb ?: titleColorMap[profile.normalizedTitle],
+                fromPreset = false,
+            )
+        } else {
+            null
+        }
+    }
+
+    if (activeSuggestion != null) {
+        val key = activeSuggestion.profile.normalizedTitle
+        if (seenKeys.add(key)) {
+            result.add(
+                BannerActivityItem(
+                    profile = activeSuggestion.profile,
+                    suggestionKind = activeSuggestion.kind,
+                    isActiveSuggestion = true,
+                    goalCandidate = candidateFor(activeSuggestion.profile),
+                )
+            )
+        }
+    }
+
+    typicalProfiles.forEach { profile ->
+        if (seenKeys.add(profile.normalizedTitle)) {
+            result.add(
+                BannerActivityItem(
+                    profile = profile,
+                    suggestionKind = null,
+                    isActiveSuggestion = false,
+                    goalCandidate = candidateFor(profile),
+                )
+            )
+        }
+    }
+
+    goalCandidates.forEach { candidate ->
+        if (seenKeys.add(candidate.normalizedTitle)) {
+            val profile = TypicalActivityProfile(
+                normalizedTitle = candidate.normalizedTitle,
+                displayTitle = candidate.displayTitle,
+                sessionCount = 0,
+                typicalWorkMinutes = candidate.suggestedMinutes.coerceIn(1, 180),
+                typicalDescription = "",
+                typicalTags = emptyList(),
+                colorArgb = candidate.colorArgb ?: titleColorMap[candidate.normalizedTitle],
+                suggestedHour = null,
+                suggestedMinute = 0,
+                isUserConfiguredTime = false,
+                snoozedUntilMillis = 0L,
+                dismissedDateKey = null,
+                lastNotifiedDateKey = null,
+                doneToday = false,
+                purpose = SessionPurpose.PRODUCTIVE,
+            )
+            result.add(
+                BannerActivityItem(
+                    profile = profile,
+                    suggestionKind = null,
+                    isActiveSuggestion = false,
+                    goalCandidate = candidate,
+                )
+            )
+        }
+    }
+
+    return result
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TypicalActivityBannerCard(
-    suggestion: TypicalActivitySuggestion,
+    items: List<BannerActivityItem>,
+    selectedGoalKeys: Set<String>,
     defaultSnoozeMinutes: Int,
-    onStart: () -> Unit,
-    onConfigureTime: () -> Unit,
-    onSnooze: () -> Unit,
-    onDismissToday: () -> Unit,
+    onStart: (BannerActivityItem) -> Unit,
+    onConfigureTime: (BannerActivityItem) -> Unit,
+    onSnooze: (BannerActivityItem) -> Unit,
+    onDismissToday: (BannerActivityItem) -> Unit,
+    onToggleGoalCandidate: (DailyGoalTaskCandidate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val profile = suggestion.profile
+    if (items.isEmpty()) return
+    var rawIndex by rememberSaveable { mutableIntStateOf(0) }
+    var slideDirection by remember { mutableIntStateOf(1) }
+    val size = items.size
+    val safeIndex = ((rawIndex % size) + size) % size
+    val current = items[safeIndex]
+    val profile = current.profile
     val accent = profile.colorArgb?.let { Color(it) } ?: WorkIndigo
     val timeText = profile.formattedPreferredTime()
-    val subtitle = when (suggestion.kind) {
+    val prevCd = stringResource(R.string.cd_goal_carousel_prev)
+    val nextCd = stringResource(R.string.cd_goal_carousel_next)
+    val canCycle = size > 1
+    val goalCandidate = current.goalCandidate
+    val isInGoal = goalCandidate != null && goalCandidate.normalizedTitle in selectedGoalKeys
+    val goalActionHint = if (isInGoal) {
+        stringResource(R.string.goal_carousel_added_hint)
+    } else {
+        stringResource(R.string.goal_carousel_tap_to_add)
+    }
+
+    val titleText = when (current.suggestionKind) {
+        TypicalActivitySuggestionKind.TIME_WINDOW_DUE ->
+            stringResource(R.string.activity_banner_due_title, profile.displayTitle)
+        TypicalActivitySuggestionKind.FLEXIBLE_SUGGESTION ->
+            stringResource(R.string.activity_banner_flexible_title, profile.displayTitle)
+        null ->
+            stringResource(R.string.activity_banner_flexible_title, profile.displayTitle)
+    }
+    val baseSubtitle = when (current.suggestionKind) {
         TypicalActivitySuggestionKind.TIME_WINDOW_DUE -> {
             if (timeText != null) {
                 stringResource(R.string.activity_banner_due_time, profile.typicalWorkMinutes, timeText)
@@ -758,13 +894,15 @@ private fun TypicalActivityBannerCard(
                 stringResource(R.string.activity_banner_flexible_desc, profile.typicalWorkMinutes)
             }
         }
-        TypicalActivitySuggestionKind.FLEXIBLE_SUGGESTION -> {
+        TypicalActivitySuggestionKind.FLEXIBLE_SUGGESTION, null -> {
             stringResource(R.string.activity_banner_flexible_desc, profile.typicalWorkMinutes)
         }
     }
+    val counterSuffix = if (size > 1) " • ${safeIndex + 1}/$size" else ""
+    val subtitle = "$baseSubtitle$counterSuffix"
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = accent.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.48f)),
         modifier = modifier
@@ -772,118 +910,221 @@ private fun TypicalActivityBannerCard(
             .testTag("typical_activity_banner"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(accent),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(
-                        modifier = Modifier.longPressTextPreview(
-                            title = profile.displayTitle,
-                            body = subtitle,
-                            accentColor = accent,
-                        ),
-                    ) {
-                        Text(
-                            text = if (suggestion.kind == TypicalActivitySuggestionKind.TIME_WINDOW_DUE) {
-                                stringResource(R.string.activity_banner_due_title, profile.displayTitle)
-                            } else {
-                                stringResource(R.string.activity_banner_flexible_title, profile.displayTitle)
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
                 IconButton(
-                    onClick = onDismissToday,
-                    modifier = Modifier.testTag("typical_activity_dismiss_today"),
+                    onClick = {
+                        slideDirection = -1
+                        rawIndex = (safeIndex - 1 + size) % size
+                    },
+                    enabled = canCycle,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("typical_activity_prev")
+                        .semantics { contentDescription = prevCd },
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.activity_action_dismiss_today),
-                        modifier = Modifier.size(18.dp),
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = null,
+                        tint = if (canCycle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = safeIndex,
+                    transitionSpec = {
+                        val offsetFactor = if (slideDirection >= 0) 1 else -1
+                        (slideInHorizontally(tween(170)) { width -> offsetFactor * width / 5 } + fadeIn(tween(170)))
+                            .togetherWith(
+                                slideOutHorizontally(tween(150)) { width -> -offsetFactor * width / 5 } + fadeOut(tween(130))
+                            )
+                    },
+                    label = "typicalActivityBannerItem",
+                    modifier = Modifier.weight(1f),
+                ) { index ->
+                    val item = items[index.coerceIn(0, items.lastIndex)]
+                    val itemProfile = item.profile
+                    val itemAccent = itemProfile.colorArgb?.let { Color(it) } ?: WorkIndigo
+                    val itemTitle = if (item.suggestionKind == TypicalActivitySuggestionKind.TIME_WINDOW_DUE) {
+                        stringResource(R.string.activity_banner_due_title, itemProfile.displayTitle)
+                    } else {
+                        stringResource(R.string.activity_banner_flexible_title, itemProfile.displayTitle)
+                    }
+                    val itemTime = itemProfile.formattedPreferredTime()
+                    val itemBaseSub = if (item.suggestionKind == TypicalActivitySuggestionKind.TIME_WINDOW_DUE && itemTime != null) {
+                        stringResource(R.string.activity_banner_due_time, itemProfile.typicalWorkMinutes, itemTime)
+                    } else {
+                        stringResource(R.string.activity_banner_flexible_desc, itemProfile.typicalWorkMinutes)
+                    }
+                    val itemCounter = if (size > 1) " • ${index + 1}/$size" else ""
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .longPressTextPreview(
+                                title = itemProfile.displayTitle,
+                                body = "$itemBaseSub$itemCounter",
+                                accentColor = itemAccent,
+                            ),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(itemAccent),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = itemTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$itemBaseSub$itemCounter",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        slideDirection = 1
+                        rawIndex = (safeIndex + 1) % size
+                    },
+                    enabled = canCycle,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("typical_activity_next")
+                        .semantics { contentDescription = nextCd },
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = if (canCycle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 2.dp),
             ) {
-                Button(
-                    onClick = onStart,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("typical_activity_start_button"),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.activity_action_start), maxLines = 1)
+                    Button(
+                        onClick = { onStart(current) },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("typical_activity_start_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = stringResource(R.string.activity_action_start),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = { onConfigureTime(current) },
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("typical_activity_schedule_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = timeText ?: stringResource(R.string.activity_action_set_time),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    }
+
+                    if (current.isActiveSuggestion) {
+                        OutlinedButton(
+                            onClick = { onSnooze(current) },
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("typical_activity_snooze_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Snooze,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(R.string.activity_action_snooze_short, defaultSnoozeMinutes),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
-                FilledTonalButton(
-                    onClick = onConfigureTime,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("typical_activity_schedule_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = timeText ?: stringResource(R.string.activity_action_set_time),
-                        maxLines = 1,
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onSnooze,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag("typical_activity_snooze_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Snooze,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.activity_action_snooze_short, defaultSnoozeMinutes),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (goalCandidate != null) {
+                        IconButton(
+                            onClick = { onToggleGoalCandidate(goalCandidate) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("typical_activity_goal_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (isInGoal) {
+                                    Icons.Rounded.CheckCircle
+                                } else {
+                                    Icons.Rounded.AddCircleOutline
+                                },
+                                contentDescription = goalActionHint,
+                                tint = if (isInGoal) BreakEmerald else accent,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                    if (current.isActiveSuggestion) {
+                        IconButton(
+                            onClick = { onDismissToday(current) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("typical_activity_dismiss_today"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.activity_action_dismiss_today),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1301,18 +1542,19 @@ fun TagChipBadge(
     enableLongPressPreview: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val triggerPreview = rememberFullTextPreviewTrigger()
     val interactionModifier = when {
-        enableLongPressPreview || onClick != null -> Modifier
+        enableLongPressPreview -> {
+            val triggerPreview = rememberFullTextPreviewTrigger()
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .combinedClickable(
+                    onClick = { onClick?.invoke() },
+                    onLongClick = { triggerPreview("# $text", text, accent) },
+                )
+        }
+        onClick != null -> Modifier
             .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(
-                onClick = { onClick?.invoke() },
-                onLongClick = if (enableLongPressPreview) {
-                    { triggerPreview("# $text", text, accent) }
-                } else {
-                    null
-                },
-            )
+            .clickable(onClick = onClick)
         else -> Modifier
     }
     Surface(

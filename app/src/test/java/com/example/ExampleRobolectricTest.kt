@@ -62,9 +62,11 @@ import com.example.service.TimerRunStatus
 import com.example.service.TimerState
 import androidx.compose.runtime.mutableStateListOf
 import com.example.data.model.DailyGoalTaskCandidate
+import com.example.data.model.TypicalActivityProfile
+import com.example.data.model.TypicalActivitySuggestion
+import com.example.data.model.TypicalActivitySuggestionKind
 import com.example.ui.PresetCatalogItem
 import com.example.ui.components.DailyFocusGoalConfigDialog
-import com.example.ui.components.DailyGoalCandidateCarousel
 import com.example.ui.components.DurationHmField
 import com.example.ui.components.FullTextPreviewHost
 import com.example.ui.components.HistoryTrashModalDialog
@@ -76,6 +78,7 @@ import com.example.ui.components.parseDurationMinutes
 import com.example.ui.screens.AccessibilityDisclosureDialog
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.MainTimerScreen
 import com.example.ui.screens.MultiWordTagEditor
 import com.example.ui.screens.OverlayWakeStatusCard
 import com.example.ui.screens.PermissionRow
@@ -1589,47 +1592,94 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `daily goal candidate carousel cycles with arrows and toggles selection`() {
-        val candidates = listOf(
-            DailyGoalTaskCandidate("coding", "Coding", 50),
-            DailyGoalTaskCandidate("reading", "Reading", 30),
+    fun `regular activity banner integrates arrows and goal toggle without extra strip`() {
+        val soprano = TypicalActivityProfile(
+            normalizedTitle = "soprano",
+            displayTitle = "Soprano",
+            sessionCount = 5,
+            typicalWorkMinutes = 34,
+            typicalDescription = "",
+            typicalTags = emptyList(),
+            colorArgb = null,
+            suggestedHour = 22,
+            suggestedMinute = 45,
+            isUserConfiguredTime = true,
+            snoozedUntilMillis = 0L,
+            dismissedDateKey = null,
+            lastNotifiedDateKey = null,
+            doneToday = false,
+            purpose = SessionPurpose.PRODUCTIVE,
+        )
+        val suggestion = TypicalActivitySuggestion(
+            profile = soprano,
+            kind = TypicalActivitySuggestionKind.TIME_WINDOW_DUE,
+        )
+        val codingPreset = PresetEntity(
+            id = 1L,
+            title = "Coding",
+            workMinutes = 50,
+            breakMinutes = 10,
+            breakEnabled = true,
+            purpose = SessionPurpose.PRODUCTIVE,
         )
         var selected by mutableStateOf<List<DailyGoalItemEntity>>(emptyList())
 
         composeRule.setContent {
-            FocusFloatTheme {
-                DailyGoalCandidateCarousel(
-                    candidates = candidates,
-                    selectedGoalItems = selected,
-                    titleColorMap = emptyMap(),
-                    onToggleCandidate = { candidate ->
-                        val exists = selected.any { it.normalizedTitle == candidate.normalizedTitle }
-                        selected = if (exists) {
-                            selected.filterNot { it.normalizedTitle == candidate.normalizedTitle }
-                        } else {
-                            selected + DailyGoalItemEntity(
-                                normalizedTitle = candidate.normalizedTitle,
-                                displayTitle = candidate.displayTitle,
-                                targetMinutes = candidate.suggestedMinutes,
-                            )
-                        }
-                    },
-                )
+            FocusFloatTheme(darkTheme = true) {
+                FullTextPreviewHost {
+                    MainTimerScreen(
+                        timerState = TimerState(),
+                        settings = AppSettings(),
+                        quickPresets = emptyList(),
+                        presets = listOf(codingPreset),
+                        history = emptyList(),
+                        tagHistory = emptyList(),
+                        titleColors = emptyList(),
+                        titleColorMap = emptyMap(),
+                        dailyGoalItems = selected,
+                        typicalActivityProfiles = listOf(soprano),
+                        activeTypicalSuggestion = suggestion,
+                        hasOverlayPermission = true,
+                        hasNotificationPermission = true,
+                        onTogglePlayPause = {},
+                        onStartNextPhase = {},
+                        onStopAndReset = {},
+                        onSkipPhase = {},
+                        onAdjustMinutes = {},
+                        onSwitchPhase = {},
+                        onToggleOverlay = {},
+                        onRequestOverlayPermission = {},
+                        onRequestNotificationPermission = {},
+                        onStopSound = {},
+                        onSaveSessionSetup = { _, _, _, _, _, _, _, _, _ -> },
+                        onRenameTagEverywhere = { _, _ -> },
+                        onApplyQuickPreset = { _, _ -> },
+                        onToggleQuickPresetPinned = {},
+                        onSaveDailyGoalPlan = { selected = it },
+                    )
+                }
             }
         }
 
-        composeRule.onNodeWithText("Coding").assertIsDisplayed()
-        composeRule.onNodeWithTag("goal_carousel_next").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Reading").assertIsDisplayed()
+        composeRule.onNodeWithTag("daily_goal_candidate_carousel").assertDoesNotExist()
+        composeRule.onNodeWithTag("typical_activity_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("Soprano", substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("goal_carousel_item").performClick()
+        composeRule.onNodeWithTag("typical_activity_next").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf("reading"), selected.map { it.normalizedTitle })
+        composeRule.onNodeWithText("Coding", substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("goal_carousel_prev").performClick()
+        composeRule.onNodeWithTag("typical_activity_goal_toggle").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Coding").assertIsDisplayed()
+        assertEquals(listOf("coding"), selected.map { it.normalizedTitle })
+
+        composeRule.onNodeWithTag("typical_activity_goal_toggle").performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), selected.map { it.normalizedTitle })
+
+        composeRule.onNodeWithTag("typical_activity_prev").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Soprano", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -1674,7 +1724,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("filter_all").performClick()
         composeRule.onNodeWithTag("history_lazy_list")
             .performScrollToNode(hasTestTag("history_item_42"))
-        composeRule.onNodeWithTag("history_status_badge_42").assertExists()
+        composeRule.onNodeWithTag("history_status_badge_42", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("history_item_42").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("session_pause_breakdown_card").assertExists()

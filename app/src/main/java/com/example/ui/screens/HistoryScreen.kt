@@ -141,6 +141,7 @@ import com.example.ui.components.TimeOfDayField
 import com.example.ui.components.TitleColorPickerSection
 import com.example.ui.components.TitleFieldWithSuggestionsAndAutofill
 import com.example.ui.components.TrashHeaderButton
+import com.example.ui.components.DateFormatCache
 import com.example.ui.components.formatDurationHm
 import com.example.ui.components.longPressTextPreview
 import com.example.ui.components.parseDurationMinutes
@@ -317,7 +318,7 @@ fun computeDailyWeeklyFocusSummary(
     todayIdleSec += liveIdleSec
     weekIdleSec += liveIdleSec
 
-    val dayFormat = SimpleDateFormat("EE", locale)
+    val dayFormat = DateFormatCache.get("EE", locale)
     val bars = (0..6).map { offset ->
         val dayCal = Calendar.getInstance().apply {
             timeInMillis = dayStarts[offset]
@@ -715,7 +716,7 @@ fun HistoryScreen(
                             descriptionTitle = stringResource(R.string.backup_export_btn),
                             descriptionBody = stringResource(R.string.header_action_export_json_desc),
                             onClick = {
-                                val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                val dateStamp = DateFormatCache.format("yyyy-MM-dd", System.currentTimeMillis(), Locale.US)
                                 exportBackupLauncher.launch("focusfloat-backup-$dateStamp.json")
                             },
                             testTag = "history_export_json_button",
@@ -898,7 +899,7 @@ fun HistoryScreen(
                             )
                         }
                     }
-                    items(availableTags, key = { it }) { tag ->
+                    items(availableTags, key = { it }, contentType = { "tag_filter_chip" }) { tag ->
                         val active = selectedTagFilter.equals(tag, ignoreCase = true)
                         val triggerPreview = rememberFullTextPreviewTrigger()
                         Surface(
@@ -953,7 +954,7 @@ fun HistoryScreen(
                     .fillMaxSize()
                     .testTag("history_lazy_list"),
             ) {
-                item(key = "unified_summary_analytics") {
+                item(key = "unified_summary_analytics", contentType = "summary") {
                     HistorySummaryAnalyticsCard(
                         summary = overviewSummary,
                         filteredCompletedCount = completedCount,
@@ -984,7 +985,7 @@ fun HistoryScreen(
                 }
 
                 if (filtered.isEmpty()) {
-                    item(key = "history_empty_state") {
+                    item(key = "history_empty_state", contentType = "empty") {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -1012,7 +1013,7 @@ fun HistoryScreen(
                         }
                     }
                 } else {
-                    items(filtered, key = { it.id }) { session ->
+                    items(filtered, key = { it.id }, contentType = { "session" }) { session ->
                         val titleColor = resolveSessionDisplayColor(
                             title = session.title,
                             isWork = session.type == IntervalType.WORK,
@@ -1090,9 +1091,7 @@ fun HistoryScreen(
 
     pendingDeleteSession?.let { target ->
         val rangeText = remember(target.startTimeMillis, target.endTimeMillis) {
-            val dateFmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-            val endFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-            "${dateFmt.format(Date(target.startTimeMillis))}–${endFmt.format(Date(target.endTimeMillis))}"
+            "${DateFormatCache.format("dd MMM, HH:mm", target.startTimeMillis)}–${DateFormatCache.format("HH:mm", target.endTimeMillis)}"
         }
         DeleteConfirmDialog(
             title = stringResource(R.string.delete_session_confirm_title),
@@ -1367,15 +1366,15 @@ private fun HistorySummaryAnalyticsCard(
                 enter = expandVertically(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
+                        stiffness = Spring.StiffnessMedium,
                     ),
-                ) + fadeIn(tween(180)),
+                ) + fadeIn(tween(130)),
                 exit = shrinkVertically(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
+                        stiffness = Spring.StiffnessMedium,
                     ),
-                ) + fadeOut(tween(140)),
+                ) + fadeOut(tween(100)),
             ) {
                 Column(
                     modifier = Modifier
@@ -1771,13 +1770,11 @@ private fun SessionHistoryRow(
     val plannedEndMillis = session.resolvedPlannedEndTimeMillis()
 
     val dateTimeParts = remember(session.startTimeMillis, session.endTimeMillis, plannedEndMillis) {
-        val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         listOf(
-            dateFmt.format(Date(session.startTimeMillis)),
-            timeFmt.format(Date(session.startTimeMillis)),
-            timeFmt.format(Date(session.endTimeMillis)),
-            timeFmt.format(Date(plannedEndMillis)),
+            DateFormatCache.format("dd MMM", session.startTimeMillis),
+            DateFormatCache.format("HH:mm", session.startTimeMillis),
+            DateFormatCache.format("HH:mm", session.endTimeMillis),
+            DateFormatCache.format("HH:mm", plannedEndMillis),
         )
     }
     val dateTimeText = if (isIdle) {
@@ -1879,13 +1876,6 @@ private fun SessionHistoryRow(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = accentColor.copy(alpha = 0.16f),
-                        modifier = Modifier.longPressTextPreview(
-                            title = session.title,
-                            body = "$phaseLabel • $dateTimeText",
-                            accentColor = accentColor,
-                            enabled = !isSelectionMode,
-                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
-                        ),
                     ) {
                         Text(
                             text = phaseLabel,
@@ -1898,8 +1888,8 @@ private fun SessionHistoryRow(
                         SessionPurposeBadge(
                             purpose = session.purpose,
                             compact = true,
-                            enableLongPressPreview = !isSelectionMode,
-                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
+                            enableLongPressPreview = false,
+                            onClick = null,
                         )
                     }
                 }
@@ -1920,13 +1910,6 @@ private fun SessionHistoryRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.longPressTextPreview(
-                            title = session.title,
-                            body = session.description,
-                            accentColor = accentColor,
-                            enabled = !isSelectionMode,
-                            onClick = if (isSelectionMode) onToggleSelect else onEdit,
-                        ),
                     )
                 }
 
@@ -1940,7 +1923,7 @@ private fun SessionHistoryRow(
                             TagChipBadge(
                                 text = tag,
                                 accent = accentColor,
-                                enableLongPressPreview = !isSelectionMode,
+                                enableLongPressPreview = false,
                                 onClick = if (isSelectionMode) onToggleSelect else { { onTagClick(tag) } },
                             )
                         }
@@ -1972,15 +1955,7 @@ private fun SessionHistoryRow(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = statusColor.copy(alpha = 0.16f),
-                        modifier = Modifier
-                            .testTag("history_status_badge_${session.id}")
-                            .longPressTextPreview(
-                                title = statusLabel,
-                                body = "${session.title} — $statusLabel\n$dateTimeText",
-                                accentColor = statusColor,
-                                enabled = !isSelectionMode,
-                                onClick = if (isSelectionMode) onToggleSelect else onEdit,
-                            ),
+                        modifier = Modifier.testTag("history_status_badge_${session.id}"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2308,7 +2283,11 @@ private fun EditHistorySessionDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                items(rankedTemplates, key = { it.template.normalizedTitle }) { ranked ->
+                                items(
+                                    rankedTemplates,
+                                    key = { it.template.normalizedTitle },
+                                    contentType = { "template_chip" },
+                                ) { ranked ->
                                     val tpl = ranked.template
                                     val dotColor = tpl.colorArgb?.let { Color(it) } ?: WorkIndigo
                                     val selected = appliedTemplate?.normalizedTitle == tpl.normalizedTitle

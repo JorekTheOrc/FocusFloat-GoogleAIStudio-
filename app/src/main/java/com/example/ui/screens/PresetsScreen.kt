@@ -264,7 +264,7 @@ fun PresetsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(catalogItems, key = { it.key }) { item ->
+                        items(catalogItems, key = { it.key }, contentType = { "preset_card" }) { item ->
                             val titleColor = resolveSessionDisplayColor(
                                 title = item.title,
                                 isWork = true,
@@ -473,13 +473,6 @@ private fun PresetManagementCard(
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = BreakEmerald.copy(alpha = 0.16f),
-                                modifier = Modifier.longPressTextPreview(
-                                    title = recentLabel,
-                                    body = "${item.title} — $recentLabel",
-                                    accentColor = BreakEmerald,
-                                    enabled = !isSelectionMode,
-                                    onClick = if (isSelectionMode && isSelectable) onToggleSelect else null,
-                                ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -505,13 +498,6 @@ private fun PresetManagementCard(
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = WorkIndigo.copy(alpha = 0.16f),
-                                modifier = Modifier.longPressTextPreview(
-                                    title = pinnedLabel,
-                                    body = "${item.title} — $pinnedLabel",
-                                    accentColor = WorkIndigo,
-                                    enabled = !isSelectionMode,
-                                    onClick = if (isSelectionMode && isSelectable) onToggleSelect else null,
-                                ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -557,13 +543,6 @@ private fun PresetManagementCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.longPressTextPreview(
-                                title = item.title,
-                                body = breakText,
-                                accentColor = BreakEmerald,
-                                enabled = !isSelectionMode,
-                                onClick = if (isSelectionMode && isSelectable) onToggleSelect else null,
-                            ),
                         )
                     }
                     if (isSelectionMode && !isSelectable) {
@@ -638,13 +617,6 @@ private fun PresetManagementCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.longPressTextPreview(
-                        title = item.title,
-                        body = item.description,
-                        accentColor = titleColor,
-                        enabled = !isSelectionMode,
-                        onClick = if (isSelectionMode && isSelectable) onToggleSelect else null,
-                    ),
                 )
             }
 
@@ -658,7 +630,7 @@ private fun PresetManagementCard(
                         TagChipBadge(
                             text = tag,
                             accent = titleColor,
-                            enableLongPressPreview = !isSelectionMode,
+                            enableLongPressPreview = false,
                             onClick = if (isSelectionMode && isSelectable) onToggleSelect else null,
                         )
                     }

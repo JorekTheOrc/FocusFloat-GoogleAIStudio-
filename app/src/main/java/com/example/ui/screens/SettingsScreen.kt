@@ -117,6 +117,7 @@ import com.example.service.TimerRunStatus
 import com.example.service.TimerState
 import com.example.ui.components.ActivityScheduleTimeDialog
 import com.example.ui.components.DailyFocusGoalConfigDialog
+import com.example.ui.components.DateFormatCache
 import com.example.ui.components.formatGoalDuration
 import com.example.ui.components.longPressTextPreview
 import com.example.ui.components.resolveSessionDisplayColor
@@ -127,8 +128,6 @@ import com.example.ui.theme.WorkIndigo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -418,7 +417,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_daily_goal),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.GOAL] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.GOAL] != y) sectionOffsets[SettingsSectionKey.GOAL] = y
                 },
             ) {
                 val effectiveGoalMinutes = if (dailyGoalItems.isNotEmpty()) {
@@ -497,7 +497,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_overlay),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.OVERLAY] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.OVERLAY] != y) sectionOffsets[SettingsSectionKey.OVERLAY] = y
                 },
             ) {
                 Row(
@@ -637,7 +638,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_transitions),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.TRANSITIONS] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.TRANSITIONS] != y) sectionOffsets[SettingsSectionKey.TRANSITIONS] = y
                 },
             ) {
                 SettingsSwitchRow(
@@ -660,7 +662,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_sound),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.SOUND] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.SOUND] != y) sectionOffsets[SettingsSectionKey.SOUND] = y
                 },
             ) {
                 Text(
@@ -757,7 +760,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_activities),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.ACTIVITIES] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.ACTIVITIES] != y) sectionOffsets[SettingsSectionKey.ACTIVITIES] = y
                 },
             ) {
                 SettingsSwitchRow(
@@ -892,7 +896,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_backup),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.BACKUP] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.BACKUP] != y) sectionOffsets[SettingsSectionKey.BACKUP] = y
                 },
             ) {
                 Text(
@@ -907,7 +912,7 @@ fun SettingsScreen(
                 ) {
                     FilledTonalButton(
                         onClick = {
-                            val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            val dateStamp = DateFormatCache.format("yyyy-MM-dd", System.currentTimeMillis(), Locale.US)
                             exportBackupLauncher.launch("focusfloat-backup-$dateStamp.json")
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -963,7 +968,8 @@ fun SettingsScreen(
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_permissions),
                 modifier = Modifier.onGloballyPositioned { coords ->
-                    sectionOffsets[SettingsSectionKey.PERMISSIONS] = coords.positionInParent().y.roundToInt()
+                    val y = coords.positionInParent().y.roundToInt()
+                    if (sectionOffsets[SettingsSectionKey.PERMISSIONS] != y) sectionOffsets[SettingsSectionKey.PERMISSIONS] = y
                 },
             ) {
                 PermissionRow(
