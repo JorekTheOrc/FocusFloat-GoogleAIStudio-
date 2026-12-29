@@ -414,7 +414,7 @@ fun TitleFieldWithSuggestionsAndAutofill(
             }
         }
 
-        AnimatedVisibility(visible = exactMatch != null && !suppressAutofillPrompt) {
+        if (exactMatch != null && !suppressAutofillPrompt) {
             exactMatch?.let { match ->
                 val accent = Color(match.colorArgb ?: TitleColorHelper.PALETTE.first())
                 Surface(
@@ -582,7 +582,7 @@ fun TitleColorPickerSection(
             }
         }
 
-        AnimatedVisibility(visible = showConflictCard) {
+        if (showConflictCard) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = AlertCoral.copy(alpha = 0.13f),

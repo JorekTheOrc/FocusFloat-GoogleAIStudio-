@@ -104,16 +104,8 @@ fun DailyFocusGoalCard(
     modifier: Modifier = Modifier,
 ) {
     val isLive = progress.activeWorkSeconds > 0
-    val accentColor by animateColorAsState(
-        targetValue = if (progress.isGoalReached) BreakEmerald else WorkIndigo,
-        animationSpec = tween(250),
-        label = "dailyGoalAccent",
-    )
-    val animatedFraction by animateFloatAsState(
-        targetValue = progress.progressFraction,
-        animationSpec = tween(280),
-        label = "dailyGoalFraction",
-    )
+    val accentColor = if (progress.isGoalReached) BreakEmerald else WorkIndigo
+    val animatedFraction = progress.progressFraction
 
     val containerColor = if (progress.isGoalReached) {
         BreakEmerald.copy(alpha = 0.11f)

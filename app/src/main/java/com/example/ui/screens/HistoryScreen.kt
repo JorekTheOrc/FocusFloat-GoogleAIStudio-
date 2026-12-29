@@ -1361,21 +1361,7 @@ private fun HistorySummaryAnalyticsCard(
                 }
             }
 
-            AnimatedVisibility(
-                visible = isStatsExpanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                ) + fadeIn(tween(130)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                ) + fadeOut(tween(100)),
-            ) {
+            if (isStatsExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1639,11 +1625,7 @@ private fun BreakdownToggleTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) WorkIndigo else Color.Transparent,
-        animationSpec = tween(150),
-        label = "breakdownTabBg",
-    )
+    val bgColor = if (selected) WorkIndigo else Color.Transparent
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier

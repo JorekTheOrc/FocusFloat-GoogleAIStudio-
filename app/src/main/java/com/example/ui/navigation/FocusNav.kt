@@ -8,11 +8,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,9 +127,19 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
         }
     }
 
+    val density = LocalDensity.current
+    val railThresholdPx = remember(density) { with(density) { 600.dp.roundToPx() } }
+    var useRail by remember { mutableStateOf(false) }
+
     FullTextPreviewHost {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { size ->
+                val next = size.width >= railThresholdPx
+                if (useRail != next) useRail = next
+            },
+    ) {
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -200,10 +210,10 @@ fun FocusFloatApp(viewModel: FocusViewModel) {
                     NavHost(
                         navController = navController,
                         startDestination = FocusDestination.TIMER.route,
-                        enterTransition = { fadeIn(animationSpec = tween(140)) },
-                        exitTransition = { fadeOut(animationSpec = tween(110)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(140)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(110)) },
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { ExitTransition.None },
                     ) {
                         composable(FocusDestination.TIMER.route) {
                             val timerState by viewModel.timerState.collectAsStateWithLifecycle()

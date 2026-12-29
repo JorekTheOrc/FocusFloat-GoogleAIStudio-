@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,6 +71,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -165,12 +166,18 @@ fun PresetsScreen(
             }
         },
     ) { innerPadding ->
-        BoxWithConstraints(
+        val density = LocalDensity.current
+        val twoColThresholdPx = remember(density) { with(density) { 600.dp.roundToPx() } }
+        var columns by remember { mutableStateOf(1) }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .onSizeChanged { size ->
+                    val next = if (size.width >= twoColThresholdPx) 2 else 1
+                    if (columns != next) columns = next
+                },
         ) {
-            val columns = if (maxWidth >= 600.dp) 2 else 1
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -872,7 +879,7 @@ private fun PresetEditorDialog(
                     )
                 }
 
-                AnimatedVisibility(visible = breakEnabled) {
+                if (breakEnabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DurationStepperRow(
                             label = stringResource(R.string.preset_break_min_label),

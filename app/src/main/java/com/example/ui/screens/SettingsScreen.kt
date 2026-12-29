@@ -32,13 +32,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -194,24 +193,22 @@ fun SettingsScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     val navRowState = rememberLazyListState()
-    val sectionOffsets = remember { mutableStateMapOf<SettingsSectionKey, Int>() }
     var activeJumpSection by remember { mutableStateOf(SettingsSectionKey.GOAL) }
     var isProgrammaticScroll by remember { mutableStateOf(false) }
     var showDailyGoalDialog by remember { mutableStateOf(false) }
     var schedulingProfile by remember { mutableStateOf<TypicalActivityProfile?>(null) }
 
-    val scrollThresholdPx = remember(density) { with(density) { 48.dp.roundToPx() } }
-    val scrollMarginPx = remember(density) { with(density) { 12.dp.roundToPx() } }
-    val observedSection by remember(scrollThresholdPx) {
+    val observedSection by remember {
         derivedStateOf {
-            resolveActiveSettingsSection(
-                scrollValue = scrollState.value,
-                maxScrollValue = scrollState.maxValue,
-                sectionOffsets = sectionOffsets,
-                thresholdPx = scrollThresholdPx,
-            )
+            val entries = SettingsSectionKey.entries
+            if (!listState.canScrollForward && listState.layoutInfo.totalItemsCount > 1) {
+                entries.last()
+            } else {
+                val idx = (listState.firstVisibleItemIndex - 1).coerceIn(0, entries.lastIndex)
+                entries[idx]
+            }
         }
     }
 
@@ -230,7 +227,7 @@ fun SettingsScreen(
                     (info.offset + info.size) <= navRowState.layoutInfo.viewportEndOffset
             }
             if (!isFullyVisible) {
-                navRowState.animateScrollToItem(targetIndex)
+                navRowState.scrollToItem(targetIndex)
             }
         }
     }
@@ -338,16 +335,16 @@ fun SettingsScreen(
                 .widthIn(max = 700.dp)
                 .align(Alignment.TopCenter),
         ) {
-            val isScrolled by remember { derivedStateOf { scrollState.value > 0 } }
-            val barColor by animateColorAsState(
-                targetValue = if (isScrolled) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    MaterialTheme.colorScheme.background
-                },
-                animationSpec = tween(180),
-                label = "settingsNavBarBg",
-            )
+            val isScrolled by remember {
+                derivedStateOf {
+                    listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                }
+            }
+            val barColor = if (isScrolled) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.background
+            }
 
             Surface(
                 color = barColor,
@@ -367,20 +364,17 @@ fun SettingsScreen(
                                 selected = activeJumpSection == section,
                                 onClick = {
                                     activeJumpSection = section
-                                    val offset = sectionOffsets[section]
-                                    if (offset != null || section == SettingsSectionKey.entries.first()) {
-                                        scope.launch {
-                                            isProgrammaticScroll = true
-                                            try {
-                                                val targetY = if (section == SettingsSectionKey.entries.first()) {
-                                                    0
-                                                } else {
-                                                    ((offset ?: 0) - scrollMarginPx).coerceAtLeast(0)
-                                                }
-                                                scrollState.animateScrollTo(targetY)
-                                            } finally {
-                                                isProgrammaticScroll = false
-                                            }
+                                    val targetItemIndex = if (section == SettingsSectionKey.entries.first()) {
+                                        0
+                                    } else {
+                                        SettingsSectionKey.entries.indexOf(section) + 1
+                                    }
+                                    scope.launch {
+                                        isProgrammaticScroll = true
+                                        try {
+                                            listState.scrollToItem(targetItemIndex)
+                                        } finally {
+                                            isProgrammaticScroll = false
                                         }
                                     }
                                 },
@@ -399,28 +393,28 @@ fun SettingsScreen(
                 }
             }
 
-            Column(
+            LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .testTag("settings_lazy_list"),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+                item(key = "settings_header", contentType = "header") {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-            // 0. Daily Focus Goal
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_daily_goal),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.GOAL] != y) sectionOffsets[SettingsSectionKey.GOAL] = y
-                },
-            ) {
+                // 0. Daily Focus Goal
+                item(key = "section_goal", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_daily_goal),
+                    ) {
                 val effectiveGoalMinutes = if (dailyGoalItems.isNotEmpty()) {
                     dailyGoalItems.sumOf { it.targetMinutes.coerceAtLeast(1) }
                 } else {
@@ -493,14 +487,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 1. Floating Window: Opacity + Size + Preview
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_overlay),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.OVERLAY] != y) sectionOffsets[SettingsSectionKey.OVERLAY] = y
-                },
-            ) {
+                }
+
+                // 1. Floating Window: Opacity + Size + Preview
+                item(key = "section_overlay", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_overlay),
+                    ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -604,6 +597,7 @@ fun SettingsScreen(
                             scale = settings.overlayScale,
                             autoHide5Sec = settings.overlayAutoHide5Sec,
                             sessionAccentColor = previewAccentColor,
+                            animatePulse = false,
                         )
                     }
                 }
@@ -634,14 +628,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Auto Transitions
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_transitions),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.TRANSITIONS] != y) sectionOffsets[SettingsSectionKey.TRANSITIONS] = y
-                },
-            ) {
+                }
+
+                // 2. Auto Transitions
+                item(key = "section_transitions", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_transitions),
+                    ) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.settings_auto_break),
                     subtitle = stringResource(R.string.settings_auto_break_desc),
@@ -658,14 +651,13 @@ fun SettingsScreen(
                 )
             }
 
-            // 3. Crescendo Sound Alert
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_sound),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.SOUND] != y) sectionOffsets[SettingsSectionKey.SOUND] = y
-                },
-            ) {
+                }
+
+                // 3. Crescendo Sound Alert
+                item(key = "section_sound", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_sound),
+                    ) {
                 Text(
                     text = stringResource(R.string.settings_sound_desc),
                     style = MaterialTheme.typography.bodyMedium,
@@ -756,14 +748,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Typical Activities Tracking & Reminders
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_activities),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.ACTIVITIES] != y) sectionOffsets[SettingsSectionKey.ACTIVITIES] = y
-                },
-            ) {
+                }
+
+                // 4. Typical Activities Tracking & Reminders
+                item(key = "section_activities", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_activities),
+                    ) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.settings_track_activities),
                     subtitle = stringResource(R.string.settings_track_activities_desc),
@@ -892,14 +883,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Backup & Restore (JSON Export / Import)
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_backup),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.BACKUP] != y) sectionOffsets[SettingsSectionKey.BACKUP] = y
-                },
-            ) {
+                }
+
+                // 5. Backup & Restore (JSON Export / Import)
+                item(key = "section_backup", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_backup),
+                    ) {
                 Text(
                     text = stringResource(R.string.settings_backup_desc),
                     style = MaterialTheme.typography.bodyMedium,
@@ -964,14 +954,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Permissions & Battery Optimization
-            SettingsSectionCard(
-                title = stringResource(R.string.settings_section_permissions),
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val y = coords.positionInParent().y.roundToInt()
-                    if (sectionOffsets[SettingsSectionKey.PERMISSIONS] != y) sectionOffsets[SettingsSectionKey.PERMISSIONS] = y
-                },
-            ) {
+                }
+
+                // 6. Permissions & Battery Optimization
+                item(key = "section_permissions", contentType = "section_card") {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_permissions),
+                    ) {
                 PermissionRow(
                     icon = Icons.Rounded.PictureInPictureAlt,
                     title = stringResource(R.string.perm_overlay_title),
@@ -1016,9 +1005,8 @@ fun SettingsScreen(
                     onClick = { showAccessibilityDisclosure = true },
                     testTag = "perm_accessibility_button",
                 )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
             }
         }
     }

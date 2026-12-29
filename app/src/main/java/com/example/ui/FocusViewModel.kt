@@ -248,18 +248,22 @@ class FocusViewModel(
         initialValue = emptyList(),
     )
 
+    private val activeTimerMeta = timerState
+        .map { it.workTitle to (it.status == TimerRunStatus.RUNNING || it.status == TimerRunStatus.PAUSED) }
+        .distinctUntilChanged()
+
     val activeTypicalSuggestion: StateFlow<TypicalActivitySuggestion?> = combine(
         typicalActivityProfiles,
         settings,
-        timerState,
+        activeTimerMeta,
         minuteTicker,
-    ) { profiles, currentSettings, timer, nowMs ->
+    ) { profiles, currentSettings, (workTitle, isActive), nowMs ->
         TypicalActivityHelper.evaluateActiveSuggestion(
             profiles = profiles,
             trackingEnabled = currentSettings.trackTypicalActivities,
             nowMillis = nowMs,
-            activeWorkTitle = timer.workTitle,
-            isTimerActive = timer.status == TimerRunStatus.RUNNING || timer.status == TimerRunStatus.PAUSED,
+            activeWorkTitle = workTitle,
+            isTimerActive = isActive,
         )
     }.stateIn(
         scope = viewModelScope,

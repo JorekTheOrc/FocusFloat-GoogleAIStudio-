@@ -512,12 +512,6 @@ private fun CalendarMonthCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Row(
@@ -734,15 +728,18 @@ private fun ScheduledEventCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = if (event.isEnabled) {
+                MaterialTheme.colorScheme.surfaceContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
         ),
         border = BorderStroke(
             width = 1.dp,
-            color = if (event.isEnabled) accentColor.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant,
+            color = if (event.isEnabled) accentColor.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (event.isEnabled) 1f else 0.68f)
             .testTag("calendar_event_card_${event.id}"),
     ) {
         Column(

@@ -237,35 +237,17 @@ fun MainTimerScreen(
     }
 
     val isWork = timerState.isStopwatch || timerState.phase == TimerPhase.WORK
-    val phaseAccentColor by animateColorAsState(
-        targetValue = if (isWork) WorkIndigo else BreakEmerald,
-        animationSpec = tween(180),
-        label = "phaseAccent",
-    )
-    val accentColor = phaseAccentColor
+    val accentColor = if (isWork) WorkIndigo else BreakEmerald
     val sessionPillColor = resolveSessionDisplayColor(
         title = timerState.activeTitle,
         isWork = isWork,
         titleColorMap = titleColorMap,
     )
-    val bgColor = MaterialTheme.colorScheme.background
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawWithCache {
-                val glow = Brush.radialGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.14f),
-                        bgColor,
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.28f),
-                    radius = size.maxDimension * 0.65f,
-                )
-                onDrawBehind {
-                    drawRect(brush = glow)
-                }
-            },
+            .background(MaterialTheme.colorScheme.background),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -304,7 +286,7 @@ fun MainTimerScreen(
             }
 
             // Notification permission helper banner
-            AnimatedVisibility(visible = !hasNotificationPermission) {
+            if (!hasNotificationPermission) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.5f)),
@@ -342,7 +324,7 @@ fun MainTimerScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Sound Alert Active Banner
-            AnimatedVisibility(visible = timerState.isSoundPlaying) {
+            if (timerState.isSoundPlaying) {
                 Surface(
                     color = AlertCoral.copy(alpha = 0.18f),
                     border = BorderStroke(1.dp, AlertCoral),
@@ -387,7 +369,7 @@ fun MainTimerScreen(
             }
 
             // Awaiting manual confirmation banner
-            AnimatedVisibility(visible = timerState.status == TimerRunStatus.AWAITING_NEXT) {
+            if (timerState.status == TimerRunStatus.AWAITING_NEXT) {
                 val nextIsBreak = timerState.nextPhase == TimerPhase.BREAK
                 val nextColor = if (nextIsBreak) BreakEmerald else WorkIndigo
                 Surface(
@@ -439,7 +421,7 @@ fun MainTimerScreen(
             }
 
             // Unified Regular Activity & Task Switcher Banner (with inline < / > arrows and Daily Goal toggle)
-            AnimatedVisibility(visible = bannerItems.isNotEmpty() && !timerState.isSoundPlaying) {
+            if (bannerItems.isNotEmpty() && !timerState.isSoundPlaying) {
                 TypicalActivityBannerCard(
                     items = bannerItems,
                     selectedGoalKeys = selectedGoalKeys,
@@ -936,19 +918,8 @@ private fun TypicalActivityBannerCard(
                     )
                 }
 
-                AnimatedContent(
-                    targetState = safeIndex,
-                    transitionSpec = {
-                        val offsetFactor = if (slideDirection >= 0) 1 else -1
-                        (slideInHorizontally(tween(170)) { width -> offsetFactor * width / 5 } + fadeIn(tween(170)))
-                            .togetherWith(
-                                slideOutHorizontally(tween(150)) { width -> -offsetFactor * width / 5 } + fadeOut(tween(130))
-                            )
-                    },
-                    label = "typicalActivityBannerItem",
-                    modifier = Modifier.weight(1f),
-                ) { index ->
-                    val item = items[index.coerceIn(0, items.lastIndex)]
+                run {
+                    val item = items[safeIndex]
                     val itemProfile = item.profile
                     val itemAccent = itemProfile.colorArgb?.let { Color(it) } ?: WorkIndigo
                     val itemTitle = if (item.suggestionKind == TypicalActivitySuggestionKind.TIME_WINDOW_DUE) {
@@ -962,12 +933,12 @@ private fun TypicalActivityBannerCard(
                     } else {
                         stringResource(R.string.activity_banner_flexible_desc, itemProfile.typicalWorkMinutes)
                     }
-                    val itemCounter = if (size > 1) " • ${index + 1}/$size" else ""
+                    val itemCounter = if (size > 1) " • ${safeIndex + 1}/$size" else ""
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .longPressTextPreview(
                                 title = itemProfile.displayTitle,
                                 body = "$itemBaseSub$itemCounter",
@@ -1925,7 +1896,7 @@ private fun UnifiedSessionEditorDialog(
                     )
                 }
 
-                AnimatedVisibility(visible = breakEnabled) {
+                if (breakEnabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = breakTitle,
@@ -2116,11 +2087,7 @@ private fun PhaseTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) accent else Color.Transparent,
-        animationSpec = tween(160),
-        label = "tabBg",
-    )
+    val bgColor = if (selected) accent else Color.Transparent
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier

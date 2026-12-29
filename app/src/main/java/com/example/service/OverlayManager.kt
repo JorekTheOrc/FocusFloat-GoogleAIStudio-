@@ -622,6 +622,7 @@ fun FloatingTimerOverlayCard(
     isExpanded: Boolean = false,
     autoHide5Sec: Boolean = true,
     sessionAccentColor: Color? = null,
+    animatePulse: Boolean = true,
     onHeaderHeightChanged: (Int) -> Unit = {},
     onAdjustMinutes: (Int) -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
@@ -635,25 +636,35 @@ fun FloatingTimerOverlayCard(
     val tintedWorkSurface = remember(workAccent) {
         lerp(Color(0xFF10131C), workAccent, 0.24f)
     }
-    val accentColor by animateColorAsState(
-        targetValue = when {
-            state.isSoundPlaying -> AlertCoral
-            isWork -> workAccent
-            else -> BreakEmerald
-        },
-        animationSpec = tween(220),
-        label = "overlayAccent",
-    )
+    val targetAccent = when {
+        state.isSoundPlaying -> AlertCoral
+        isWork -> workAccent
+        else -> BreakEmerald
+    }
+    val accentColor = if (animatePulse) {
+        animateColorAsState(
+            targetValue = targetAccent,
+            animationSpec = tween(220),
+            label = "overlayAccent",
+        ).value
+    } else {
+        targetAccent
+    }
     val surfaceAlpha = if (isExpanded) 1.0f else 0.96f
-    val surfaceColor by animateColorAsState(
-        targetValue = when {
-            state.isSoundPlaying -> Color(0xFF331B12).copy(alpha = surfaceAlpha)
-            isWork -> tintedWorkSurface.copy(alpha = surfaceAlpha)
-            else -> BreakEmeraldSoftDark.copy(alpha = surfaceAlpha)
-        },
-        animationSpec = tween(220),
-        label = "overlaySurface",
-    )
+    val targetSurface = when {
+        state.isSoundPlaying -> Color(0xFF331B12).copy(alpha = surfaceAlpha)
+        isWork -> tintedWorkSurface.copy(alpha = surfaceAlpha)
+        else -> BreakEmeraldSoftDark.copy(alpha = surfaceAlpha)
+    }
+    val surfaceColor = if (animatePulse) {
+        animateColorAsState(
+            targetValue = targetSurface,
+            animationSpec = tween(220),
+            label = "overlaySurface",
+        ).value
+    } else {
+        targetSurface
+    }
 
     val overlayDesc = stringResource(R.string.cd_overlay_toggle)
     val showPausedBorder = state.status == TimerRunStatus.PAUSED || state.isSoundPlaying
@@ -707,6 +718,7 @@ fun FloatingTimerOverlayCard(
                             isRunning = state.status == TimerRunStatus.RUNNING,
                             isSoundPlaying = state.isSoundPlaying,
                             scale = s,
+                            animatePulse = animatePulse,
                         )
                         Spacer(modifier = Modifier.width((5f * s).dp))
                         Text(
@@ -1023,10 +1035,17 @@ private fun OverlayStatusBulb(
     isRunning: Boolean,
     isSoundPlaying: Boolean,
     scale: Float,
+    animatePulse: Boolean = true,
 ) {
-    val bulbAlpha = remember { Animatable(if (isRunning || isSoundPlaying) 0.03f else 0.55f) }
+    val bulbAlpha = remember {
+        Animatable(if (!animatePulse) 0.90f else if (isRunning || isSoundPlaying) 0.03f else 0.55f)
+    }
 
-    LaunchedEffect(isRunning, isSoundPlaying) {
+    LaunchedEffect(isRunning, isSoundPlaying, animatePulse) {
+        if (!animatePulse) {
+            bulbAlpha.snapTo(if (isRunning || isSoundPlaying) 0.90f else 0.55f)
+            return@LaunchedEffect
+        }
         if (isSoundPlaying) {
             while (true) {
                 bulbAlpha.animateTo(

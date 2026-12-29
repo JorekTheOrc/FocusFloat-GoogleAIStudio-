@@ -19,13 +19,20 @@ class ScreenActivityAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED,
             AccessibilityEvent.TYPE_ANNOUNCEMENT,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> return
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> return
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = ev.packageName?.toString()
                 if (pkg == packageName && ScreenActivityMonitor.isInAutoHiddenStandby()) {
                     return
                 }
             }
+        }
+        if (ev.packageName?.toString() == packageName &&
+            ScreenActivityMonitor.mode.value != OverlayVisibilityMode.VISIBLE
+        ) {
+            return
         }
         ScreenActivityMonitor.notifyScreenActivity(ScreenActivitySource.ACCESSIBILITY)
     }
