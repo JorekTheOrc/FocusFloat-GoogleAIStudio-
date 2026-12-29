@@ -1,4 +1,4 @@
-# FocusFloat ⏱️🚀
+# <h1 align="center"> FocusFloat ⏱️🚀 </h1>
 
 <p align="center">
   <b>Плавающий таймер продуктивности, интервальный движок и персональный трекер фокуса для Android.</b>
